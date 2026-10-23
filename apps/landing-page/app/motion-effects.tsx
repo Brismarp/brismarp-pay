@@ -2,30 +2,55 @@
 
 import { useEffect } from "react";
 
+/**
+ * Revela cada parte uma única vez ao entrar na tela. Nunca reexecuta e nunca deixa
+ * conteúdo escondido: sem IntersectionObserver, tudo aparece; e uma rede de segurança
+ * mostra o que já está na tela se o observer não disparar.
+ */
 export function MotionEffects() {
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-    document.documentElement.classList.add("motion-ready");
-    const elements = document.querySelectorAll<HTMLElement>("[data-reveal]");
+    const targets = document.querySelectorAll<HTMLElement>("[data-reveal]");
     if (!("IntersectionObserver" in window)) {
-      elements.forEach((element) => element.classList.add("is-visible"));
+      targets.forEach((el) => el.classList.add("is-in"));
       return;
     }
 
-    const observer = new IntersectionObserver(
+    const io = new IntersectionObserver(
       (entries) => {
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) return;
-          entry.target.classList.add("is-visible");
-          observer.unobserve(entry.target);
-        });
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.classList.add("is-in");
+          io.unobserve(entry.target);
+        }
       },
-      { threshold: 0.12, rootMargin: "0px 0px -35px 0px" },
+      { rootMargin: "0px 0px -10% 0px", threshold: 0.08 },
     );
+    targets.forEach((el) => io.observe(el));
 
-    elements.forEach((element) => observer.observe(element));
-    return () => observer.disconnect();
+    const safety = window.setTimeout(() => {
+      targets.forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.top < window.innerHeight && r.bottom > 0) el.classList.add("is-in");
+      });
+    }, 2500);
+
+    // Vídeos decorativos: parados sob movimento reduzido, pausados fora da tela.
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const videos = document.querySelectorAll<HTMLVideoElement>("video[data-loop]");
+    const vio = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const video = entry.target as HTMLVideoElement;
+        if (entry.isIntersecting && !reduce.matches) void video.play().catch(() => undefined);
+        else video.pause();
+      }
+    });
+    videos.forEach((video) => vio.observe(video));
+
+    return () => {
+      io.disconnect();
+      vio.disconnect();
+      window.clearTimeout(safety);
+    };
   }, []);
 
   return null;

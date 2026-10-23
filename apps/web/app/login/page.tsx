@@ -8,6 +8,8 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [needsCode, setNeedsCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -16,13 +18,19 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      const { accessToken } = await apiClient.login({ email, password });
+      const { accessToken } = await apiClient.login({ email, password, ...(needsCode ? { twoFactorCode: twoFactorCode.trim() } : {}) });
       // Access token de curta duração — mantido em memória/estado do app, nunca em localStorage.
       sessionStorage.setItem('bpay_access_token', accessToken);
 
       const companies = await apiClient.listMyCompanies(accessToken);
       router.push(companies.length > 0 ? '/dashboard' : '/onboarding');
     } catch (err) {
+      // Conta com verificação em duas etapas: a senha estava certa, falta o código do aplicativo.
+      if (err instanceof ApiError && err.status === 401 && /duas etapas/.test(err.message) && !needsCode) {
+        setNeedsCode(true);
+        setError(null);
+        return;
+      }
       setError(err instanceof ApiError ? err.message : 'Não foi possível entrar. Tente novamente.');
     } finally {
       setLoading(false);
@@ -57,6 +65,27 @@ export default function LoginPage() {
             />
           </div>
 
+          {needsCode && (
+            <div>
+              <label htmlFor="two-factor-code" className="block text-sm font-medium text-brand-800 mb-1">
+                Código do aplicativo autenticador
+              </label>
+              <input
+                id="two-factor-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+                required
+                maxLength={11}
+                value={twoFactorCode}
+                onChange={(e) => setTwoFactorCode(e.target.value)}
+                data-testid="login-two-factor"
+                className="w-full rounded-lg border border-brand-200 px-3 py-2 text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-brand-800"
+              />
+              <p className="text-xs text-brand-600 mt-1">Sem o celular? Use um dos códigos de recuperação (formato XXXXX-XXXXX).</p>
+            </div>
+          )}
+
           <p className="text-sm">
             <a href="/forgot-password" className="text-brand-900 font-medium underline">
               Esqueci a senha
@@ -71,7 +100,7 @@ export default function LoginPage() {
             data-testid="login-submit"
             className="w-full rounded-lg bg-brand-900 text-white py-2 text-sm font-medium disabled:opacity-60"
           >
-            {loading ? 'Entrando...' : 'Entrar'}
+            {loading ? 'Entrando...' : needsCode ? 'Confirmar código' : 'Entrar'}
           </button>
         </form>
 

@@ -1,0 +1,221 @@
+/* Visão geral com a roupa da landing: o saldo em letra de cartaz sobre o chão escuro,
+   o movimento do período impresso num recibo de papel, como o "recibo vivo" da landing. */
+
+.dx {
+  --tone-ok: #d8ef86;
+  --tone-wait: #e8c55a;
+  --tone-back: #9cc0e0;
+  --tone-bad: #f08a76;
+  --tone-off: #5f7a6c;
+
+  max-width: 76rem;
+}
+
+/* ---------- cabeçalho ---------- */
+.dx-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1.25rem 2rem; margin-bottom: 2.5rem; }
+.dx-head h1 { max-width: 18ch; }
+.dx-account { display: flex; align-items: center; gap: 0.55rem; margin: 0.75rem 0 0; color: var(--muted); }
+.dx-dot { width: 0.6rem; height: 0.6rem; background: var(--tone-off); }
+.dx-dot.is-ok { background: var(--tone-ok); }
+.dx-dot.is-wait { background: var(--tone-wait); }
+
+.dx-periods { display: inline-flex; gap: 4px; }
+.dx-periods button {
+  min-height: 2.75rem; padding: 0 1.1rem; border: 0; background: var(--surface);
+  color: var(--ink); font: inherit; font-weight: 500; cursor: pointer;
+}
+.dx-periods button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+@media (hover: hover) and (pointer: fine) {
+  .dx-periods button[aria-pressed="false"]:hover { background: var(--surface-2); }
+}
+
+.dx-notice { display: flex; gap: 0.6rem; margin: -1rem 0 2rem; padding: 0.85rem 1rem; background: var(--surface-2); max-width: 72ch; }
+.dx-notice::before { content: ""; width: 0.55rem; height: 0.55rem; flex: none; margin-top: 0.45rem; background: var(--tone-wait); }
+
+/* ---------- saldo + recibo ---------- */
+.dx-slab { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 28rem); gap: 2rem 4rem; align-items: start; }
+.dx .dx-balance h2 { font-family: var(--font-text), system-ui, sans-serif; font-size: 1.0625rem; font-weight: 500; text-transform: none; color: var(--muted); }
+.dx-figure {
+  margin: 0.5rem 0 2rem;
+  font-family: var(--font-display), system-ui, sans-serif; font-weight: 700;
+  font-size: clamp(3.5rem, 1.5rem + 6.2vw, 8.5rem); line-height: 0.85; letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.dx-action {
+  display: inline-flex; align-items: center; min-height: 3.25rem; padding: 0 1.75rem;
+  background: var(--accent); color: var(--accent-ink); font-weight: 500; font-size: 1.0625rem; text-decoration: none;
+}
+.dx-action:hover { background: var(--paper); color: var(--paper-ink); }
+
+.dx-slip {
+  padding: 1.75rem 1.5rem 3rem;
+  background: var(--paper); color: var(--paper-ink);
+  font-variant-numeric: tabular-nums;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 14px), 95% 100%, 90% calc(100% - 14px), 85% 100%, 80% calc(100% - 14px), 75% 100%, 70% calc(100% - 14px), 65% 100%, 60% calc(100% - 14px), 55% 100%, 50% calc(100% - 14px), 45% 100%, 40% calc(100% - 14px), 35% 100%, 30% calc(100% - 14px), 25% 100%, 20% calc(100% - 14px), 15% 100%, 10% calc(100% - 14px), 5% 100%, 0 calc(100% - 14px));
+}
+.dx-slip-title { display: flex; justify-content: space-between; gap: 1rem; margin: 0 0 1.25rem; font-weight: 500; }
+.dx-slip-title span:last-child { color: var(--paper-muted); font-weight: 400; }
+.dx-slip-rows { display: grid; gap: 0.15rem; margin: 0; }
+.dx-slip-rows > div { display: flex; align-items: baseline; gap: 0.5rem; padding-block: 0.3rem; }
+.dx-slip-rows dt { flex: 0 1 auto; }
+.dx-slip-rows dd { flex: none; margin: 0; font-weight: 500; text-align: right; }
+.dx-dots { flex: 1 1 1rem; min-width: 1rem; height: 4px; align-self: center; margin-top: 0.4rem; border-bottom: 4px dotted #9aa89d; }
+.dx-change, .dx-slip-note { margin: -0.2rem 0 0.35rem; font-size: 0.875rem; color: var(--paper-muted); }
+.dx-change.is-up { color: #1d6b45; }
+.dx-change.is-down { color: #a3271a; }
+.dx-slip-total {
+  display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+  margin: 1.5rem -1.5rem 0; padding: 0 1.5rem; min-height: 3rem;
+  background: var(--paper-ink); color: var(--paper); font-weight: 500;
+}
+
+/* ---------- desempenho: colunas por dia e meios de pagamento ---------- */
+.dx-perf { margin-top: 4.5rem; transition: opacity 200ms ease; }
+.dx-perf.is-stale { opacity: 0.5; }
+.dx-perf-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem 1.5rem; margin-bottom: 1.25rem; }
+.dx .dx-perf-head h2 { font-size: clamp(1.75rem, 1.2rem + 1.6vw, 2.75rem); line-height: 0.9; }
+.dx-metric { display: inline-flex; gap: 4px; }
+.dx-metric button {
+  min-height: 2.5rem; padding: 0 1rem; border: 0; background: var(--surface);
+  color: var(--ink); font: inherit; font-weight: 500; cursor: pointer;
+}
+.dx-metric button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+@media (hover: hover) and (pointer: fine) {
+  .dx-metric button[aria-pressed="false"]:hover { background: var(--surface-2); }
+}
+
+.dx-perf-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: 4px; }
+.dx-chart, .dx-methods { margin: 0; padding: 1.5rem; background: var(--surface); }
+.dx-chart figcaption, .dx-methods figcaption { display: grid; gap: 0.15rem; margin-bottom: 1rem; }
+.dx-chart figcaption strong, .dx-methods figcaption strong { font-weight: 500; font-size: 1.0625rem; }
+.dx-chart figcaption span, .dx-methods figcaption span { color: var(--muted); font-size: 0.9375rem; }
+
+.dx-columns { position: relative; min-height: 250px; }
+.dx-columns svg { display: block; overflow: visible; }
+.dx-columns svg:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+.dx-grid { stroke: #2c5a48; stroke-width: 1; shape-rendering: crispEdges; }
+.dx-tick { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.dx-peak { fill: var(--ink); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.dx-col { fill: var(--accent); transition: fill 120ms ease; }
+.dx-col.is-active { fill: var(--paper); }
+.dx-hit { fill: transparent; }
+.dx-tip {
+  position: absolute; top: 0; transform: translateX(-50%); z-index: 2;
+  display: grid; gap: 0.1rem; width: max-content; max-width: 220px; padding: 0.6rem 0.8rem;
+  background: var(--paper); color: var(--paper-ink); font-size: 0.875rem; pointer-events: none;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
+}
+.dx-tip strong { font-size: 1.0625rem; font-weight: 600; }
+.dx-tip span { color: var(--paper-muted); }
+
+.dx-table-view { margin-top: 1rem; }
+.dx-table-view summary { width: fit-content; color: var(--accent); font-weight: 500; cursor: pointer; text-underline-offset: 0.2em; }
+.dx-table-view summary:hover { text-decoration: underline; }
+.dx-table-scroll { max-height: 18rem; overflow: auto; margin-top: 0.75rem; background: var(--paper); color: var(--paper-ink); }
+.dx-table-scroll table { width: 100%; font-size: 0.9375rem; }
+.dx-table-scroll th, .dx-table-scroll td { padding: 0.45rem 0.9rem; text-align: right; white-space: nowrap; }
+.dx-table-scroll th[scope="row"], .dx-table-scroll thead th:first-child { text-align: left; font-weight: 400; color: var(--paper-ink); }
+.dx-table-scroll thead th { position: sticky; top: 0; background: #eef1e9; }
+.dx-table-scroll tbody tr + tr { box-shadow: inset 0 1px 0 #e3e8df; }
+
+.dx-methods ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.1rem; }
+.dx-methods li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.35rem 1rem; align-items: baseline; }
+.dx-method-name { font-weight: 500; }
+.dx-method-value { grid-column: 2; grid-row: 1; text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
+.dx-method-value em { display: block; font-style: normal; font-weight: 400; font-size: 0.8125rem; color: var(--muted); }
+.dx-method-track { grid-column: 1 / -1; height: 10px; }
+.dx-method-track span { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; }
+
+/* ---------- cobranças do período ---------- */
+.dx-health { margin-top: 4.5rem; }
+.dx-health-head, .dx-activity-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 1.5rem; margin-bottom: 1.25rem; }
+.dx .dx-health-head h2, .dx .dx-activity-head h2 { font-size: clamp(1.75rem, 1.2rem + 1.6vw, 2.75rem); line-height: 0.9; }
+.dx-health-head p { margin: 0; color: var(--muted); }
+
+.dx-bar { display: flex; gap: 3px; height: 1.5rem; }
+.dx-bar span { min-width: 6px; }
+.tone-ok { background: var(--tone-ok); }
+.tone-wait { background: var(--tone-wait); }
+.tone-back { background: var(--tone-back); }
+.tone-bad { background: var(--tone-bad); }
+.tone-off { background: var(--tone-off); }
+
+.dx-legend { list-style: none; margin: 1rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem 1.75rem; }
+.dx-legend li { display: inline-flex; align-items: baseline; gap: 0.45rem; }
+.dx-legend strong { font-weight: 500; font-variant-numeric: tabular-nums; }
+.dx-legend em { font-style: normal; color: var(--muted); font-size: 0.875rem; }
+.dx-swatch { width: 0.7rem; height: 0.7rem; align-self: center; }
+
+.dx-empty { padding: 1.5rem; background: var(--surface); max-width: 60ch; }
+.dx-empty p { margin: 0 0 0.75rem; color: var(--muted); }
+.dx-empty a, .dx-activity-head a { color: var(--accent); font-weight: 500; text-underline-offset: 0.2em; }
+
+.dx-facts { margin: 2.5rem 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.dx-facts > div { padding: 1.5rem 1.5rem 1.6rem; background: var(--surface); }
+.dx-facts dt { color: var(--muted); }
+.dx-facts dd {
+  margin: 0.35rem 0 0.5rem;
+  font-family: var(--font-display), system-ui, sans-serif; font-weight: 700;
+  font-size: clamp(2.5rem, 1.8rem + 2vw, 3.5rem); line-height: 0.9; font-variant-numeric: tabular-nums;
+}
+.dx-facts dd.is-alert { color: var(--tone-bad); }
+.dx-facts p { margin: 0; color: var(--muted); font-size: 0.875rem; }
+
+/* ---------- atividade recente: uma folha de papel ---------- */
+.dx-activity { margin-top: 4.5rem; }
+.dx-rows { list-style: none; margin: 0; padding: 0; background: var(--paper); color: var(--paper-ink); }
+.dx-rows li + li { box-shadow: inset 0 1px 0 var(--paper-line); }
+.dx-rows a {
+  display: grid; grid-template-columns: minmax(0, 1fr) 9rem 8rem 9rem; align-items: center; gap: 1rem;
+  padding: 0.95rem 1.25rem; color: inherit; text-decoration: none;
+}
+.dx-rows a:hover { background: #eef1e9; }
+.dx-rows a:focus-visible { outline-color: var(--paper-ink); outline-offset: -3px; }
+.dx-who { display: grid; min-width: 0; }
+.dx-who strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dx-who span, .dx-when { color: var(--paper-muted); font-size: 0.9375rem; }
+.dx-status { justify-self: start; padding: 0.15rem 0.6rem; border-radius: 99px; font-size: 0.875rem; font-weight: 500; }
+.dx-status.tone-ok { background: #d8ef86; color: var(--paper-ink); }
+.dx-status.tone-wait { background: #fff2c9; color: #5b4a10; }
+.dx-status.tone-back { background: #dfe9f3; color: #23435f; }
+.dx-status.tone-bad { background: #ffd9cf; color: #7a2416; }
+.dx-status.tone-off { background: #e4ead9; color: var(--paper-muted); }
+.dx-amount { text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
+.dx-muted { color: var(--muted); }
+
+/* ---------- estados ---------- */
+.dx-error { padding: 1.5rem; background: var(--paper); color: #7a2416; }
+.dx-error p { margin: 0 0 0.75rem; }
+.dx-error button { min-height: 2.75rem; padding: 0 1.1rem; border: 0; background: var(--paper-ink); color: var(--paper); font: inherit; font-weight: 500; cursor: pointer; }
+.dx-skeleton { background: var(--surface); }
+.dx-slab.dx-skeleton { min-height: 17rem; }
+.dx-skeleton-row { height: 7rem; margin-top: 2rem; }
+
+/* Uma entrada só: o saldo sobe e o recibo imprime. */
+@media (prefers-reduced-motion: no-preference) {
+  .dx-figure { animation: dx-rise 700ms var(--ease-out) both; }
+  .dx-slip { animation: dx-rise 700ms var(--ease-out) 140ms both; }
+  .dx-skeleton { animation: dx-pulse 1.4s ease-in-out infinite; }
+}
+@keyframes dx-rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@keyframes dx-pulse { 50% { opacity: 0.55; } }
+
+/* ---------- telas menores ---------- */
+@media (max-width: 1180px) {
+  .dx-slab { grid-template-columns: 1fr; }
+  .dx-slip { max-width: 30rem; }
+  .dx-perf-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 860px) {
+  .dx-rows a { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "who amount" "status when"; row-gap: 0.4rem; }
+  .dx-who { grid-area: who; }
+  .dx-amount { grid-area: amount; }
+  .dx-status { grid-area: status; }
+  .dx-when { grid-area: when; text-align: right; }
+}
+@media (max-width: 560px) {
+  .dx-facts { grid-template-columns: 1fr; }
+  .dx-slip { padding-inline: 1.25rem; }
+  .dx-slip-total { margin-inline: -1.25rem; padding-inline: 1.25rem; }
+  .dx-figure { white-space: normal; }
+}

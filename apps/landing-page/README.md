@@ -2,7 +2,11 @@
 
 Site institucional em Next.js + React + TypeScript, com exportação totalmente estática. Não usa API própria, banco de dados, autenticação, cookies de sessão ou variáveis de ambiente.
 
-Os botões de cadastro e login direcionam para `https://app.brismarppay.com.br`. O contato abre o cliente de e-mail do visitante. A cobrança exibida na página é uma ilustração, sem processamento real. O exemplo de API usa o contrato de `apps/api`, sem executar requisições.
+Os botões de cadastro e login direcionam para `https://app.brismarppay.com.br`. O contato abre o cliente de e-mail do visitante.
+
+A página mostra que cada cobrança guarda o histórico inteiro, como no sistema real. Em "A vida de uma cobrança" o visitante escolhe meio, valor e parcelas e vê o ciclo da cobrança e o pedido equivalente à API (`app/charge-slip.tsx`), sem executar requisições. As telas do painel em "Painel" (`app/panel-row.tsx`) reproduzem telas reais de `apps/web` com dados de exemplo.
+
+As fotografias e o vídeo em `public/acervo/` vêm de acervos abertos (Wikimedia Commons e Flickr). Origem, autor e licença de cada arquivo estão em `public/acervo/credits.json`, e os créditos aparecem no rodapé. Elas mostram o mundo dos pagamentos (maquininhas, boletos, celular, servidores), nunca clientes ou equipamentos da Brismarp. O vídeo é um trecho recortado, sem áudio e sem o logotipo da emissora. Ao trocar uma imagem, atualize os dois lugares.
 
 ## Desenvolvimento
 

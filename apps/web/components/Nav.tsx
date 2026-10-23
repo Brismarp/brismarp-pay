@@ -6,11 +6,26 @@ import { usePathname, useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api-client";
 
 const LINKS = [
-  { href: "/dashboard", label: "Visão geral", icon: "◫" },
-  { href: "/customers", label: "Clientes", icon: "◎" },
-  { href: "/charges", label: "Cobranças", icon: "↗" },
-  { href: "/api-keys", label: "Chaves de API", icon: "{ }" },
+  { href: "/dashboard", label: "Visão geral" },
+  { href: "/customers", label: "Clientes" },
+  { href: "/charges", label: "Cobranças" },
+  { href: "/marketplace", label: "Marketplace" },
+  { href: "/checkout-links", label: "Checkout" },
+  { href: "/integrations", label: "Integrações" },
+  { href: "/tracking", label: "Rastreamento" },
+  { href: "/api-keys", label: "Chaves de API" },
+  { href: "/access-request", label: "Solicitação de acesso" },
 ];
+
+/** O mesmo B da landing, desenhado em traço. */
+function Mark() {
+  return (
+    <svg width="20" height="24" viewBox="0 0 34 36" aria-hidden="true">
+      <path d="M7 3h12a7 7 0 0 1 0 14H7zM7 19h12a7 7 0 0 1 0 14H7z" fill="none" stroke="currentColor" strokeWidth="3" />
+      <path d="M7 10h7M7 26h7" stroke="currentColor" strokeWidth="3" />
+    </svg>
+  );
+}
 
 export function Nav() {
   const pathname = usePathname();
@@ -54,12 +69,8 @@ export function Nav() {
           aria-label="Brismarp Pay, visão geral"
           onClick={() => setMenuOpen(false)}
         >
-          <span className="merchant-brand-mark" aria-hidden="true">
-            B
-          </span>
-          <span>
-            Brismarp <span>Pay</span>
-          </span>
+          <Mark />
+          Brismarp Pay
         </Link>
         <button
           type="button"
@@ -89,15 +100,10 @@ export function Nav() {
           className="merchant-brand merchant-sidebar-brand"
           aria-label="Brismarp Pay, visão geral"
         >
-          <span className="merchant-brand-mark" aria-hidden="true">
-            B
-          </span>
-          <span>
-            Brismarp <span>Pay</span>
-          </span>
+          <Mark />
+          Brismarp Pay
         </Link>
 
-        <p className="merchant-nav-caption">OPERAÇÃO</p>
         <nav
           id="merchant-navigation"
           className="merchant-nav-links"
@@ -115,13 +121,7 @@ export function Nav() {
                 aria-current={active ? "page" : undefined}
                 className={active ? "is-active" : ""}
               >
-                <span className="merchant-nav-icon" aria-hidden="true">
-                  {link.icon}
-                </span>
                 {link.label}
-                {active && (
-                  <span className="merchant-nav-indicator" aria-hidden="true" />
-                )}
               </Link>
             );
           })}
@@ -144,21 +144,17 @@ export function Nav() {
         )}
 
         <div className="merchant-sidebar-footer">
-          <Link href="/account/password">
-            <span aria-hidden="true">⚙</span> Segurança da conta
+          <Link
+            href="/account/security"
+            onClick={() => setMenuOpen(false)}
+            aria-current={pathname.startsWith("/account") ? "page" : undefined}
+            className={pathname.startsWith("/account") ? "is-active" : ""}
+          >
+            Segurança da conta
           </Link>
           <button type="button" data-testid="nav-logout" onClick={handleLogout}>
-            <span aria-hidden="true">↗</span> Sair da conta
+            Sair da conta
           </button>
-          <div className="merchant-footer-brand">
-            <span className="merchant-brand-mark" aria-hidden="true">
-              B
-            </span>
-            <span>
-              <strong>Brismarp Pay</strong>
-              <small>Pagamentos com clareza.</small>
-            </span>
-          </div>
         </div>
       </aside>
     </>

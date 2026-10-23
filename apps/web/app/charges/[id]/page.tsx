@@ -31,6 +31,8 @@ export default function ChargeDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [refundValue, setRefundValue] = useState('');
+  const [refundReason, setRefundReason] = useState('');
 
   function load() {
     if (!accessToken || !company) return;
@@ -72,11 +74,24 @@ export default function ChargeDetailPage() {
 
   async function handleRefund() {
     if (!accessToken || !company) return;
-    if (!window.confirm('Estornar o valor líquido desta cobrança? A taxa permanece lançada.')) return;
+    const refundedCents = charge?.refunds?.filter((refund) => refund.status === 'succeeded').reduce((sum, refund) => sum + refund.amountCents, 0) ?? 0;
+    const remainingCents = Math.max(0, (charge?.amountCents ?? 0) - refundedCents);
+    const parsedValue = refundValue.trim() ? Math.round(Number(refundValue.replace(',', '.')) * 100) : remainingCents;
+    if (!Number.isSafeInteger(parsedValue) || parsedValue < 1 || parsedValue > remainingCents) {
+      setActionError(`Informe um valor entre R$ 0,01 e ${centsToBRL(remainingCents)}.`);
+      return;
+    }
+    if (!window.confirm(`Estornar ${centsToBRL(parsedValue)}? A taxa do provider permanece lançada.`)) return;
     setActionError(null);
     setActionLoading(true);
     try {
-      await apiClient.refundCharge(company.id, params.id, accessToken);
+      await apiClient.refundCharge(company.id, params.id, accessToken, {
+        amountCents: parsedValue,
+        reason: refundReason.trim() || undefined,
+        idempotencyKey: crypto.randomUUID(),
+      });
+      setRefundValue('');
+      setRefundReason('');
       load();
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Não foi possível estornar.');
@@ -109,7 +124,10 @@ export default function ChargeDetailPage() {
     (charge.providerName ?? 'mock') === 'mock' &&
     (charge.method === 'PIX' || charge.method === 'BOLETO') &&
     charge.status === 'PENDING';
-  const canRefund = charge.status === 'APPROVED';
+  const refundedCents = charge.refunds?.filter((refund) => refund.status === 'succeeded').reduce((sum, refund) => sum + refund.amountCents, 0) ?? 0;
+  const refundableCents = Math.max(0, charge.amountCents - refundedCents);
+  const hasPendingRefund = charge.refunds?.some((refund) => refund.status === 'pending') ?? false;
+  const canRefund = ['APPROVED', 'PARTIALLY_REFUNDED'].includes(charge.status) && refundableCents > 0 && !hasPendingRefund;
 
   return (
     <>
@@ -192,18 +210,27 @@ export default function ChargeDetailPage() {
               Cancelar cobrança
             </button>
           )}
-          {canRefund && (
-            <button
-              type="button"
-              data-testid="charge-refund"
-              onClick={handleRefund}
-              disabled={actionLoading}
-              className="text-sm border border-red-200 text-red-700 px-4 py-2 rounded-lg font-medium disabled:opacity-60"
-            >
-              Estornar
-            </button>
-          )}
         </div>
+
+        {hasPendingRefund && (
+          <p role="status" className="mb-8 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Há um estorno aguardando confirmação do processador. Não envie outro pedido até reconciliar o estado com o PSP.</p>
+        )}
+
+        {canRefund && (
+          <section className="rounded-lg border border-red-200 bg-white p-4 mb-8 space-y-3">
+            <h2 className="text-sm font-semibold text-red-800">Estorno</h2>
+            <p className="text-xs text-brand-600">Saldo bruto estornável: {centsToBRL(refundableCents)}. Deixe o valor em branco para estornar todo o saldo restante.</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs text-brand-700">Valor em reais (opcional)
+                <input aria-label="Valor do estorno em reais" type="number" min="0.01" step="0.01" max={(refundableCents / 100).toFixed(2)} value={refundValue} onChange={(event) => setRefundValue(event.target.value)} className="mt-1 w-full rounded-lg border border-brand-200 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-brand-700">Motivo (opcional)
+                <input value={refundReason} onChange={(event) => setRefundReason(event.target.value)} maxLength={500} className="mt-1 w-full rounded-lg border border-brand-200 px-3 py-2 text-sm" />
+              </label>
+            </div>
+            <button type="button" data-testid="charge-refund" onClick={handleRefund} disabled={actionLoading} className="text-sm border border-red-200 text-red-700 px-4 py-2 rounded-lg font-medium disabled:opacity-60">{actionLoading ? 'Processando...' : 'Confirmar estorno'}</button>
+          </section>
+        )}
 
         <h2 className="text-sm font-semibold text-brand-800 uppercase tracking-wide mb-3">
           Linha do tempo

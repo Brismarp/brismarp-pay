@@ -7,6 +7,7 @@ import { apiClient } from '@/lib/api-client';
 const LINKS = [
   { href: '/admin', label: 'Dashboard' },
   { href: '/admin/companies', label: 'Empresas' },
+  { href: '/admin/access-applications', label: 'Solicitações de acesso' },
   { href: '/admin/audit-logs', label: 'Auditoria' },
 ];
 
@@ -25,29 +26,18 @@ export function AdminNav() {
   }
 
   return (
-    <nav className="border-b border-brand-900 bg-brand-900">
-      <div className="max-w-5xl mx-auto px-6 h-14 flex items-center gap-6">
-        <span className="font-semibold text-white text-sm">Brismarp Pay · Admin</span>
+    <nav className="admin-bar" aria-label="Administração">
+      <div>
+        <span className="merchant-brand">Brismarp Pay Admin</span>
         {LINKS.map((link) => (
-          <Link
-            key={link.href}
-            href={link.href}
-            className={`text-sm ${
-              pathname === link.href ? 'text-white font-medium' : 'text-brand-200'
-            }`}
-          >
+          <Link key={link.href} href={link.href} aria-current={pathname === link.href ? 'page' : undefined}>
             {link.label}
           </Link>
         ))}
-        <Link href="/dashboard" className="text-sm text-brand-200 ml-auto">
+        <Link href="/dashboard" className="admin-bar-exit">
           Sair do admin
         </Link>
-        <button
-          type="button"
-          data-testid="admin-nav-logout"
-          onClick={handleLogout}
-          className="text-sm text-brand-200 hover:text-white"
-        >
+        <button type="button" data-testid="admin-nav-logout" onClick={handleLogout} className="border-0 bg-transparent p-0 cursor-pointer">
           Sair
         </button>
       </div>

@@ -77,6 +77,37 @@ async function request<T>(
   return res.json();
 }
 
+/**
+ * Chamadas da página pública de checkout: sem cookie nem token do painel, porque quem
+ * compra não tem conta. Erros de validação da API chegam como lista e viram uma frase.
+ */
+async function publicRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    ...options,
+    credentials: 'omit',
+    headers: { 'Content-Type': 'application/json', ...options.headers },
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    const message = Array.isArray(body.message) ? body.message[0] : body.message;
+    throw new ApiError(res.status, message ?? 'Não foi possível concluir. Tente de novo.');
+  }
+  return res.json();
+}
+
+export const publicCheckout = {
+  get: (slug: string) => publicRequest<PublicCheckout>(`/public/checkout/${encodeURIComponent(slug)}`),
+
+  createOrder: (slug: string, data: CheckoutOrderPayload) =>
+    publicRequest<CheckoutOrderResult & { token: string }>(`/public/checkout/${encodeURIComponent(slug)}/orders`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  getOrder: (orderId: string, token: string) =>
+    publicRequest<CheckoutOrderResult>(`/public/checkout/orders/${encodeURIComponent(orderId)}`, { headers: { 'X-Order-Token': token } }),
+};
+
 export const apiClient = {
   health: () =>
     request<{
@@ -100,7 +131,7 @@ export const apiClient = {
   logout: () => request<{ success: boolean }>('/auth/logout', { method: 'POST' }),
 
   me: (accessToken: string) =>
-    request<{ id: string; email: string; isPlatformAdmin: boolean; emailVerifiedAt: string | null }>(
+    request<{ id: string; email: string; isPlatformAdmin: boolean; emailVerifiedAt: string | null; twoFactorEnabled: boolean }>(
       '/auth/me',
       {},
       accessToken,
@@ -134,6 +165,77 @@ export const apiClient = {
       accessToken,
     ),
 
+  mfaStatus: (accessToken: string) =>
+    request<{ enabled: boolean; enabledAt: string | null; recoveryCodesLeft: number }>('/auth/mfa', {}, accessToken),
+
+  mfaSetup: (accessToken: string) =>
+    request<{ secret: string; otpauthUri: string }>('/auth/mfa/setup', { method: 'POST' }, accessToken),
+
+  mfaEnable: (code: string, accessToken: string) =>
+    request<{ recoveryCodes: string[] }>('/auth/mfa/enable', { method: 'POST', body: JSON.stringify({ code }) }, accessToken),
+
+  mfaDisable: (code: string, accessToken: string) =>
+    request<{ enabled: boolean }>('/auth/mfa/disable', { method: 'POST', body: JSON.stringify({ code }) }, accessToken),
+
+  listTracking: (companyId: string, accessToken: string) =>
+    request<TrackingIntegration[]>(`/companies/${companyId}/tracking-integrations`, {}, accessToken),
+
+  saveTracking: (companyId: string, provider: TrackingProvider, data: { settings: Record<string, string>; secret?: string; enabled: boolean }, accessToken: string) =>
+    request<TrackingIntegration>(
+      `/companies/${companyId}/tracking-integrations/${provider}`,
+      { method: 'PUT', body: JSON.stringify(data) },
+      accessToken,
+    ),
+
+  removeTracking: (companyId: string, provider: TrackingProvider, accessToken: string) =>
+    request<TrackingIntegration>(`/companies/${companyId}/tracking-integrations/${provider}`, { method: 'DELETE' }, accessToken),
+
+  listMyProducts: (companyId: string, accessToken: string) =>
+    request<MyProduct[]>(`/companies/${companyId}/products`, {}, accessToken),
+
+  createProduct: (companyId: string, data: ProductInput, accessToken: string) =>
+    request<MyProduct>(`/companies/${companyId}/products`, { method: 'POST', body: JSON.stringify(data) }, accessToken),
+
+  updateProduct: (companyId: string, productId: string, data: Partial<ProductInput> & { status?: ProductStatus }, accessToken: string) =>
+    request<MyProduct>(`/companies/${companyId}/products/${productId}`, { method: 'PATCH', body: JSON.stringify(data) }, accessToken),
+
+  listShowcase: (companyId: string, accessToken: string, params: { q?: string; category?: string } = {}) => {
+    const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]).toString();
+    return request<ShowcaseProduct[]>(`/companies/${companyId}/marketplace${qs ? `?${qs}` : ''}`, {}, accessToken);
+  },
+
+  requestAffiliation: (companyId: string, productId: string, accessToken: string) =>
+    request<MyAffiliation>(`/companies/${companyId}/marketplace/${productId}/affiliate`, { method: 'POST' }, accessToken),
+
+  listMyAffiliations: (companyId: string, accessToken: string) =>
+    request<MyAffiliation[]>(`/companies/${companyId}/affiliations`, {}, accessToken),
+
+  listAffiliationRequests: (companyId: string, accessToken: string) =>
+    request<AffiliationRequest[]>(`/companies/${companyId}/affiliation-requests`, {}, accessToken),
+
+  decideAffiliation: (companyId: string, affiliationId: string, decision: 'APPROVE' | 'REJECT' | 'REVOKE', accessToken: string) =>
+    request<AffiliationRequest>(
+      `/companies/${companyId}/affiliation-requests/${affiliationId}/decision`,
+      { method: 'POST', body: JSON.stringify({ decision }) },
+      accessToken,
+    ),
+
+  listCheckoutLinks: (companyId: string, accessToken: string) =>
+    request<CheckoutLink[]>(`/companies/${companyId}/checkout-links`, {}, accessToken),
+
+  createCheckoutLink: (companyId: string, data: CheckoutLinkInput, accessToken: string) =>
+    request<CheckoutLink>(`/companies/${companyId}/checkout-links`, { method: 'POST', body: JSON.stringify(data) }, accessToken),
+
+  updateCheckoutLink: (companyId: string, linkId: string, data: Partial<CheckoutLinkInput>, accessToken: string) =>
+    request<CheckoutLink>(`/companies/${companyId}/checkout-links/${linkId}`, { method: 'PATCH', body: JSON.stringify(data) }, accessToken),
+
+  companyBalances: (companyId: string, accessToken: string) =>
+    request<{ receivableCents: number; availableCents: number; reservedCents: number; eligibleCents: number; rule: string }>(
+      `/companies/${companyId}/balances`,
+      {},
+      accessToken,
+    ),
+
   listMyCompanies: (accessToken: string) =>
     request<
       Array<{ id: string; legalName: string; tradeName: string | null; status: string; kybStatus: string; role: string }>
@@ -143,6 +245,13 @@ export const apiClient = {
     request<{ id: string }>(
       '/companies',
       { method: 'POST', body: JSON.stringify(data) },
+      accessToken,
+    ),
+
+  getDashboardTimeseries: (companyId: string, accessToken: string, params: { from: string; to: string }) =>
+    request<DashboardTimeseries>(
+      `/companies/${companyId}/dashboard/timeseries?${new URLSearchParams(params).toString()}`,
+      {},
       accessToken,
     ),
 
@@ -235,10 +344,19 @@ export const apiClient = {
   cancelCharge: (companyId: string, chargeId: string, accessToken: string) =>
     request<Charge>(`/companies/${companyId}/charges/${chargeId}/cancel`, { method: 'PATCH' }, accessToken),
 
-  refundCharge: (companyId: string, chargeId: string, accessToken: string, reason?: string) =>
+  refundCharge: (
+    companyId: string,
+    chargeId: string,
+    accessToken: string,
+    options: { reason?: string; amountCents?: number; idempotencyKey: string },
+  ) =>
     request<Charge>(
       `/companies/${companyId}/charges/${chargeId}/refund`,
-      { method: 'PATCH', body: JSON.stringify(reason ? { reason } : {}) },
+      {
+        method: 'PATCH',
+        headers: { 'Idempotency-Key': options.idempotencyKey },
+        body: JSON.stringify({ reason: options.reason, amountCents: options.amountCents }),
+      },
       accessToken,
     ),
 
@@ -336,6 +454,43 @@ export const apiClient = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return request<PaginatedResult<AdminAuditLog>>(`/admin/audit-logs${suffix}`, {}, accessToken);
   },
+
+  submitAccessApplication: (data: AccessApplicationPayload, accessToken: string) =>
+    request<AccessApplicationRecord>('/access-applications', {
+      method: 'POST', body: JSON.stringify(data),
+    }, accessToken),
+
+  listMyAccessApplications: (accessToken: string) =>
+    request<AccessApplicationRecord[]>('/access-applications/me', {}, accessToken),
+
+  adminListAccessApplications: (
+    accessToken: string,
+    params?: { status?: string; entityType?: string; search?: string; page?: number },
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.entityType) qs.set('entityType', params.entityType);
+    if (params?.search) qs.set('search', params.search);
+    if (params?.page) qs.set('page', String(params.page));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<PaginatedResult<AccessApplicationAdminItem>>(`/admin/access-applications${suffix}`, {}, accessToken);
+  },
+
+  adminGetAccessApplication: (id: string, accessToken: string) =>
+    request<AccessApplicationAdminItem & { taxId: string | null }>(`/admin/access-applications/${id}`, {}, accessToken),
+
+  adminDecideAccessApplication: (
+    id: string,
+    data: { status: 'APPROVED' | 'REJECTED' | 'SUSPENDED' | 'REVOKED'; reason: string },
+    accessToken: string,
+  ) => request<{ id: string; status: string; decidedAt: string }>(
+    `/admin/access-applications/${id}/decision`,
+    { method: 'PATCH', body: JSON.stringify(data) },
+    accessToken,
+  ),
+
+  adminGetAccessApplicationAudit: (id: string, accessToken: string) =>
+    request<AdminAuditLog[]>(`/admin/access-applications/${id}/audit`, {}, accessToken),
 };
 
 export interface AdminCompanyListItem {
@@ -374,6 +529,50 @@ export interface AdminAuditLog {
   actorUser: { id: string; name: string; email: string } | null;
   company: { id: string; legalName: string } | null;
   metadata: Record<string, unknown> | null;
+}
+
+export interface AccessApplicationPayload {
+  entityType: 'individual' | 'business';
+  responsibleName: string;
+  legalName?: string;
+  tradeName?: string;
+  taxId?: string;
+  taxIdMode?: 'replace' | 'keep' | 'clear';
+  segment: string;
+  website?: string;
+  intendedUse: string;
+  requestedMethods: Array<'cards' | 'pix' | 'wallets' | 'boleto'>;
+  contactName: string;
+  contactEmail: string;
+  contactPhone: string;
+  city?: string;
+  state?: string;
+  privacyAccepted: boolean;
+}
+
+export interface AccessApplicationRecord {
+  id: string;
+  entityType: 'INDIVIDUAL' | 'BUSINESS';
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED' | 'REVOKED';
+  responsibleName: string;
+  legalName: string | null;
+  tradeName: string | null;
+  taxIdMasked: string | null;
+  segment: string;
+  website: string | null;
+  intendedUse: string;
+  requestedMethods: string[];
+  contactName: string;
+  contactEmail: string;
+  contactPhone: string;
+  city: string | null;
+  state: string | null;
+  decisionReason: string | null;
+  createdAt: string;
+}
+
+export interface AccessApplicationAdminItem extends AccessApplicationRecord {
+  applicant?: { id: string; name: string; email: string };
 }
 
 export interface PaginatedResult<T> {
@@ -422,6 +621,7 @@ export interface Charge {
   providerPaymentId?: string | null;
   failureMessage?: string | null;
   metadata?: { checkout?: ChargeCheckout } | null;
+  refunds?: Array<{ id: string; amountCents: number; status: string; reason: string | null; createdAt: string }>;
 }
 
 export interface ChargeEvent {
@@ -439,6 +639,150 @@ export interface CreateChargePayload {
   customerId: string;
   installments?: number;
   metadata?: Record<string, unknown>;
+}
+
+export type CheckoutMethod = 'PIX' | 'BOLETO' | 'CREDIT_CARD';
+
+export interface CheckoutLinkInput {
+  productId: string;
+  name: string;
+  active: boolean;
+  methods: CheckoutMethod[];
+  maxInstallments: number;
+  headline: string | null;
+  subheadline: string | null;
+  accentColor: string;
+  logoUrl: string | null;
+  bannerUrl: string | null;
+  guaranteeText: string | null;
+  successUrl: string | null;
+  collectPhone: boolean;
+}
+
+export interface CheckoutLink extends CheckoutLinkInput {
+  id: string;
+  slug: string;
+  updatedAt: string;
+  product: { id: string; name: string; priceCents: number; status: ProductStatus };
+  orders: number;
+  paidOrders: number;
+}
+
+export interface PublicCheckout {
+  slug: string;
+  productName: string;
+  description: string;
+  category: string;
+  priceCents: number;
+  coverUrl: string | null;
+  sellerName: string;
+  methods: CheckoutMethod[];
+  maxInstallments: number;
+  headline: string | null;
+  subheadline: string | null;
+  accentColor: string;
+  logoUrl: string | null;
+  bannerUrl: string | null;
+  guaranteeText: string | null;
+  collectPhone: boolean;
+}
+
+export interface CheckoutOrderPayload {
+  idempotencyKey: string;
+  method: CheckoutMethod;
+  installments?: number;
+  ref?: string;
+  buyer: { name: string; email: string; document: string; phone?: string };
+  card?: { holderName: string; number: string; expiryMonth: string; expiryYear: string; cvv: string; postalCode: string; addressNumber: string };
+}
+
+export interface CheckoutOrderResult {
+  orderId: string;
+  status: string;
+  method: CheckoutMethod;
+  amountCents: number;
+  installments: number;
+  pix: { copyPaste: string | null; qrCodeImage: string | null } | null;
+  boletoUrl: string | null;
+  successUrl: string | null;
+  failureMessage: string | null;
+}
+
+export type TrackingProvider = 'UTMIFY' | 'META' | 'GOOGLE' | 'TIKTOK';
+
+export interface TrackingIntegration {
+  provider: TrackingProvider;
+  name: string;
+  configured: boolean;
+  enabled: boolean;
+  settings: Record<string, string>;
+  secretHint: string | null;
+  updatedAt: string | null;
+  delivery: 'not_active';
+}
+
+export type ProductStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+export type AffiliationMode = 'AUTO' | 'APPROVAL';
+export type AffiliationStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'REVOKED';
+
+export interface ProductInput {
+  name: string;
+  description: string;
+  category: string;
+  priceCents: number;
+  coverUrl?: string | null;
+  salesPageUrl?: string | null;
+  commissionBps: number;
+  affiliationMode: AffiliationMode;
+}
+
+export interface MyProduct extends Required<ProductInput> {
+  id: string;
+  status: ProductStatus;
+  publishedAt: string | null;
+  updatedAt: string;
+  affiliates: { approved: number; pending: number };
+}
+
+export interface ShowcaseProduct {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  priceCents: number;
+  coverUrl: string | null;
+  salesPageUrl: string | null;
+  commissionBps: number;
+  affiliationMode: AffiliationMode;
+  producerName: string;
+  isOwn: boolean;
+  myAffiliation: { id: string; status: AffiliationStatus; code: string } | null;
+}
+
+export interface MyAffiliation {
+  id: string;
+  status: AffiliationStatus;
+  code: string;
+  commissionBps: number;
+  createdAt: string;
+  decidedAt: string | null;
+  product: { id: string; name: string; category: string; priceCents: number; coverUrl: string | null; salesPageUrl: string | null; status: ProductStatus; producerName: string };
+}
+
+export interface AffiliationRequest {
+  id: string;
+  status: AffiliationStatus;
+  commissionBps: number;
+  createdAt: string;
+  decidedAt: string | null;
+  product: { id: string; name: string };
+  affiliateName: string;
+}
+
+export interface DashboardTimeseries {
+  period: { from: string; to: string };
+  days: { date: string; createdCount: number; approvedCount: number; declinedCount: number; approvedCents: number }[];
+  byMethod: { method: string; approvedCents: number; approvedCount: number }[];
 }
 
 export interface DashboardSummary {

@@ -1,446 +1,331 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { apiClient, ApiError, DashboardSummary } from "@/lib/api-client";
+import { apiClient, ApiError, DashboardSummary, DashboardTimeseries } from "@/lib/api-client";
 import { useCompanySession } from "@/lib/use-company-session";
 import { Nav } from "@/components/Nav";
-import { EmptyState } from "@/components/EmptyState";
+import { Performance } from "./performance";
+import "./dashboard.css";
 
 const STATUS_LABEL: Record<string, string> = {
-  PENDING_ONBOARDING: "Onboarding pendente",
-  PENDING_KYB: "Aguardando verificação da empresa",
-  ACTIVE: "Ativa",
-  SUSPENDED: "Suspensa",
-  BLOCKED: "Bloqueada",
+  PENDING_ONBOARDING: "Cadastro incompleto",
+  PENDING_KYB: "Aguardando verificação",
+  ACTIVE: "Conta ativa",
+  SUSPENDED: "Conta suspensa",
+  BLOCKED: "Conta bloqueada",
 };
 
-const VERIFICATION_LABEL: Record<string, string> = {
-  NOT_STARTED: "Não iniciada",
-  IN_REVIEW: "Em análise",
-  APPROVED: "Aprovada",
-  REJECTED: "Recusada",
+const CHARGE_STATUS: Record<string, { label: string; tone: string }> = {
+  APPROVED: { label: "Aprovada", tone: "ok" },
+  PENDING: { label: "Pendente", tone: "wait" },
+  PROCESSING: { label: "Processando", tone: "wait" },
+  DECLINED: { label: "Recusada", tone: "bad" },
+  FAILED: { label: "Falhou", tone: "bad" },
+  CANCELED: { label: "Cancelada", tone: "off" },
+  EXPIRED: { label: "Expirada", tone: "off" },
+  REFUNDED: { label: "Estornada", tone: "back" },
+  PARTIALLY_REFUNDED: { label: "Estorno parcial", tone: "back" },
+  CHARGEBACK: { label: "Chargeback", tone: "bad" },
 };
 
-function verificationNotice(
-  status: string,
-): { title: string; body: string } | null {
-  if (status === "APPROVED") return null;
-  if (status === "IN_REVIEW") {
-    return {
-      title: "Verificação em análise",
-      body: "Os dados da empresa já estão em conferência. O painel e as cobranças de teste continuam disponíveis. Quando a análise terminar, a conta passa a aprovada ou recusada.",
-    };
-  }
-  if (status === "REJECTED") {
-    return {
-      title: "Verificação recusada",
-      body: "A conferência dos dados da empresa não foi aprovada. O painel continua acessível. Fale com a Brismar para enviar os dados novamente.",
-    };
-  }
-  return {
-    title: "Verificação dos dados da empresa",
-    body: "A Brismar confere os dados enviados no cadastro antes de considerar a conta aprovada. O painel e as cobranças de teste continuam disponíveis. A conta fica pendente até alguém aprovar no console de administração.",
-  };
+/** Ordem fixa na barra: o que entrou, o que espera, o que voltou, o que não entrou. */
+const BAR_ORDER = ["APPROVED", "PARTIALLY_REFUNDED", "PENDING", "PROCESSING", "REFUNDED", "CHARGEBACK", "DECLINED", "FAILED", "EXPIRED", "CANCELED"];
+
+const METHOD_LABEL: Record<string, string> = { PIX: "Pix", BOLETO: "Boleto", CREDIT_CARD: "Cartão de crédito", DEBIT_CARD: "Cartão de débito" };
+
+const PERIODS = [7, 30, 90];
+
+const brl = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+function relativeDate(iso: string) {
+  const date = new Date(iso);
+  const days = Math.floor((Date.now() - date.getTime()) / 86_400_000);
+  if (days <= 0) return `Hoje, ${date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
+  if (days === 1) return "Ontem";
+  if (days < 7) return `Há ${days} dias`;
+  return date.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
 }
 
-const CHARGE_STATUS_LABEL: Record<string, string> = {
-  PENDING: "Pendente",
-  PROCESSING: "Processando",
-  APPROVED: "Aprovada",
-  DECLINED: "Recusada",
-  FAILED: "Falhou",
-  CANCELED: "Cancelada",
-  REFUNDED: "Estornada",
-  PARTIALLY_REFUNDED: "Estornada parcialmente",
-  CHARGEBACK: "Chargeback",
-  EXPIRED: "Expirada",
-};
-
-const PERIOD_OPTIONS = [
-  { label: "7 dias", days: 7 },
-  { label: "30 dias", days: 30 },
-  { label: "90 dias", days: 90 },
-];
-
-function centsToBRL(cents: number): string {
-  return (cents / 100).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
+function change(current: number, previous: number | undefined) {
+  if (previous === undefined) return null;
+  if (previous === 0) return current === 0 ? { text: "igual ao período anterior", dir: "flat" } : { text: "sem base no período anterior", dir: "flat" };
+  const pct = ((current - previous) / previous) * 100;
+  if (Math.abs(pct) < 0.05) return { text: "igual ao período anterior", dir: "flat" };
+  return { text: `${pct > 0 ? "+" : ""}${pct.toFixed(1).replace(".", ",")}% sobre o período anterior`, dir: pct > 0 ? "up" : "down" };
 }
 
 export default function DashboardPage() {
-  const {
-    accessToken,
-    company,
-    error: sessionError,
-    loading: sessionLoading,
-  } = useCompanySession();
+  const { accessToken, company, error: sessionError, loading: sessionLoading } = useCompanySession();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [previousSummary, setPreviousSummary] =
-    useState<DashboardSummary | null>(null);
+  const [previous, setPrevious] = useState<DashboardSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [periodDays, setPeriodDays] = useState(30);
+  const [attempt, setAttempt] = useState(0);
+  const [series, setSeries] = useState<DashboardTimeseries | null>(null);
+  const [seriesStale, setSeriesStale] = useState(false);
+  const [seriesError, setSeriesError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!company || !accessToken) return;
-
     let active = true;
-
     const to = new Date();
-    const from = new Date(to.getTime() - periodDays * 24 * 60 * 60 * 1000);
-
-    const previousTo = new Date(from.getTime() - 1);
-    const previousFrom = new Date(
-      previousTo.getTime() - periodDays * 24 * 60 * 60 * 1000,
-    );
+    const from = new Date(to.getTime() - periodDays * 86_400_000);
+    const prevTo = new Date(from.getTime() - 1);
+    const prevFrom = new Date(prevTo.getTime() - periodDays * 86_400_000);
 
     setError(null);
-    Promise.all([
-      apiClient.getDashboardSummary(company.id, accessToken, {
-        from: from.toISOString(),
-        to: to.toISOString(),
-      }),
-      apiClient.getDashboardSummary(company.id, accessToken, {
-        from: previousFrom.toISOString(),
-        to: previousTo.toISOString(),
-      }),
-    ])
-      .then(([current, previous]) => {
-        if (!active) return;
-        setSummary(current);
-        setPreviousSummary(previous);
+    // O gráfico segura o desenho anterior, apagado, até a série nova chegar.
+    setSeriesStale(true);
+    setSeriesError(null);
+    apiClient
+      .getDashboardTimeseries(company.id, accessToken, { from: from.toISOString(), to: to.toISOString() })
+      .then((next) => {
+        if (active) setSeries(next);
       })
       .catch((err) => {
-        if (!active) return;
-        setError(
-          err instanceof ApiError
-            ? err.message
-            : "Não foi possível carregar os indicadores.",
-        );
+        if (active) setSeriesError(err instanceof ApiError ? err.message : "O gráfico do período não carregou. Tente de novo em instantes.");
+      })
+      .finally(() => {
+        if (active) setSeriesStale(false);
       });
-
+    Promise.all([
+      apiClient.getDashboardSummary(company.id, accessToken, { from: from.toISOString(), to: to.toISOString() }),
+      apiClient.getDashboardSummary(company.id, accessToken, { from: prevFrom.toISOString(), to: prevTo.toISOString() }),
+    ])
+      .then(([current, before]) => {
+        if (!active) return;
+        setSummary(current);
+        setPrevious(before);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof ApiError ? err.message : "Os números do período não carregaram. Verifique a conexão e tente de novo.");
+      });
     return () => {
       active = false;
     };
-  }, [company, accessToken, periodDays]);
+  }, [company, accessToken, periodDays, attempt]);
 
-  if (sessionLoading) {
-    return (
-      <main className="min-h-screen flex items-center justify-center px-4">
-        <p className="text-sm text-brand-600">Carregando...</p>
-      </main>
-    );
-  }
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
-  if (sessionError || error) {
-    return (
-      <main className="min-h-screen flex items-center justify-center px-4">
-        <p className="text-sm text-red-600">{sessionError ?? error}</p>
-      </main>
-    );
-  }
+  if (sessionLoading) return <FullScreen text="Abrindo seu painel…" />;
+  if (sessionError) return <FullScreen text={sessionError} tone="error" />;
+  if (!company) return <FullScreen text="Abrindo seu painel…" />;
 
-  if (!company || !summary) {
-    return (
-      <main className="min-h-screen flex items-center justify-center px-4">
-        <p className="text-sm text-brand-600">Carregando...</p>
-      </main>
-    );
-  }
-
-  const notice = verificationNotice(company.kybStatus);
+  const companyName = company.tradeName ?? company.legalName;
+  const verified = company.kybStatus === "APPROVED";
 
   return (
     <>
       <Nav />
-      <main className="max-w-5xl mx-auto px-6 py-10 merchant-dashboard">
-        <div className="dashboard-heading">
-          <div className="dashboard-heading-copy">
-            <p className="dashboard-eyebrow">PAINEL DA EMPRESA</p>
-            <h1 className="text-xl font-semibold text-brand-900 mb-1">
-              {company.tradeName ?? company.legalName}
-            </h1>
-            <div className="dashboard-account-status">
-              <span>
-                <i
-                  className={`account-status-dot ${company.status === "ACTIVE" ? "is-active" : ""}`}
-                />
-                {STATUS_LABEL[company.status] ?? company.status}
-              </span>
-              <span className="status-divider" aria-hidden="true" />
-              <span>
-                Verificação{" "}
-                {VERIFICATION_LABEL[company.kybStatus] ?? company.kybStatus}
-              </span>
-            </div>
+      <main className="dx max-w-5xl">
+        <header className="dx-head">
+          <div>
+            <h1>{companyName}</h1>
+            <p className="dx-account">
+              <span className={`dx-dot ${company.status === "ACTIVE" ? "is-ok" : "is-wait"}`} aria-hidden="true" />
+              {STATUS_LABEL[company.status] ?? company.status}
+              {!verified && <> — verificação da empresa {company.kybStatus === "IN_REVIEW" ? "em análise" : company.kybStatus === "REJECTED" ? "recusada" : "pendente"}</>}
+            </p>
           </div>
+          <div className="dx-periods" role="group" aria-label="Período dos números">
+            {PERIODS.map((days) => (
+              <button key={days} type="button" aria-pressed={periodDays === days} onClick={() => setPeriodDays(days)}>
+                {days} dias
+              </button>
+            ))}
+          </div>
+        </header>
 
-          <div className="dashboard-heading-actions">
-            <div
-              className="period-selector"
-              aria-label="Período dos indicadores"
-            >
-              {PERIOD_OPTIONS.map((opt) => (
-                <button
-                  key={opt.days}
-                  type="button"
-                  onClick={() => setPeriodDays(opt.days)}
-                  aria-pressed={periodDays === opt.days}
-                  className={`text-xs px-3 py-1.5 rounded-full border ${
-                    periodDays === opt.days
-                      ? "bg-brand-900 text-white border-brand-900"
-                      : "border-brand-200 text-brand-600"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <Link href="/charges/new" className="dashboard-primary-action">
-              <span aria-hidden="true">＋</span> Nova cobrança
-            </Link>
-          </div>
-        </div>
-
-        {notice && (
-          <div className="rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-sm px-4 py-3 mb-6">
-            <p className="font-medium mb-1">{notice.title}</p>
-            <p>{notice.body}</p>
-          </div>
+        {!verified && (
+          <p className="dx-notice">
+            {company.kybStatus === "REJECTED"
+              ? "A verificação da empresa foi recusada. O painel continua acessível; fale com a Brismarp para reenviar os dados."
+              : "A Brismarp está conferindo os dados da empresa. Enquanto isso, o painel e as cobranças de teste funcionam normalmente."}
+          </p>
         )}
 
-        <section
-          className="dashboard-section"
-          aria-labelledby="overview-heading"
-        >
-          <div className="dashboard-section-heading">
-            <div>
-              <p className="dashboard-eyebrow">RESUMO FINANCEIRO</p>
-              <h2 id="overview-heading">Sua operação em números</h2>
-            </div>
-            <span className="dashboard-period-note">
-              Últimos {periodDays} dias · comparação com o período anterior
-            </span>
-          </div>
-          <div className="dashboard-metrics-grid">
-            <Card
-              label="Saldo disponível"
-              value={centsToBRL(summary.balance.availableCents)}
-              icon="◈"
-            />
-            <Card
-              label="Saldo pendente"
-              value={centsToBRL(summary.balance.pendingCents)}
-              hint={`${summary.balance.pendingCount} cobrança(s)`}
-              icon="◷"
-            />
-            <Card
-              label="Volume processado"
-              value={centsToBRL(summary.volumeProcessedCents)}
-              comparison={
-                previousSummary
-                  ? compareMoney(
-                      summary.volumeProcessedCents,
-                      previousSummary.volumeProcessedCents,
-                    )
-                  : undefined
-              }
-              icon="↗"
-            />
-            <Card
-              label="Transações"
-              value={String(summary.transactionCount)}
-              hint="no período"
-              comparison={
-                previousSummary
-                  ? compareNumber(
-                      summary.transactionCount,
-                      previousSummary.transactionCount,
-                    )
-                  : undefined
-              }
-              icon="#"
-            />
-            <Card
-              label="Taxa de aprovação"
-              value={
-                summary.approvalRate === null
-                  ? "—"
-                  : `${(summary.approvalRate * 100).toFixed(1)}%`
-              }
-              comparison={compareRate(
-                summary.approvalRate,
-                previousSummary?.approvalRate ?? null,
-              )}
-              icon="✓"
-            />
-            <Card
-              label="Taxas cobradas"
-              value={centsToBRL(summary.feesChargedCents)}
-              hint="no período"
-              icon="%"
-            />
-            <Card
-              label="Chargebacks"
-              value={String(summary.chargebackCount)}
-              hint="no período"
-              icon="!"
-            />
-            <Card
-              label="Estornos"
-              value={String(summary.refundCount)}
-              hint="no período"
-              icon="↶"
-            />
-          </div>
-        </section>
-
-        <section
-          className="dashboard-breakdown"
-          aria-labelledby="status-heading"
-        >
-          <div className="dashboard-section-heading">
-            <div>
-              <p className="dashboard-eyebrow">ACOMPANHAMENTO</p>
-              <h2 id="status-heading">Cobranças por status</h2>
-            </div>
-            <span className="dashboard-period-note">
-              No período selecionado
-            </span>
-          </div>
-          {summary.statusBreakdown.length === 0 ? (
-            <div className="dashboard-chart-empty">
-              <span aria-hidden="true">◷</span>
-              <p>Nenhuma cobrança neste período.</p>
-              <Link href="/charges/new">Criar a primeira cobrança ↗</Link>
-            </div>
-          ) : (
-            <div className="dashboard-status-chart">
-              {summary.statusBreakdown.map((row) => {
-                const total = summary.statusBreakdown.reduce(
-                  (sum, item) => sum + item.count,
-                  0,
-                );
-                const percentage = total ? (row.count / total) * 100 : 0;
-                return (
-                  <div className="status-chart-row" key={row.status}>
-                    <div className="status-chart-label">
-                      <span>
-                        {CHARGE_STATUS_LABEL[row.status] ?? row.status}
-                      </span>
-                      <strong>{row.count}</strong>
-                    </div>
-                    <div className="status-chart-track">
-                      <span
-                        className={`status-chart-bar status-${row.status.toLowerCase().replaceAll("_", "-")}`}
-                        style={{ width: `${percentage}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        <section className="dashboard-transactions">
-          <div className="dashboard-section-heading">
-            <div>
-              <p className="dashboard-eyebrow">ÚLTIMA ATIVIDADE</p>
-              <h2>Transações recentes</h2>
-            </div>
-            <Link href="/charges" className="dashboard-view-all">
-              Ver todas as cobranças ↗
-            </Link>
-          </div>
-          {summary.recentCharges.length === 0 ? (
-            <EmptyState
-              message="Nenhuma cobrança criada ainda."
-              actionHref="/charges/new"
-              actionLabel="Nova cobrança"
-            />
-          ) : (
-            <div className="rounded-lg border border-brand-200 bg-white overflow-hidden">
-              <table className="w-full text-sm">
-                <thead className="bg-brand-50 text-brand-600 text-xs uppercase">
-                  <tr>
-                    <th className="text-left px-4 py-2">Cliente</th>
-                    <th className="text-left px-4 py-2">Método</th>
-                    <th className="text-left px-4 py-2">Status</th>
-                    <th className="text-right px-4 py-2">Valor</th>
-                    <th className="text-right px-4 py-2">Data</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {summary.recentCharges.map((c) => (
-                    <tr key={c.id} className="border-t border-brand-100">
-                      <td className="px-4 py-2">{c.customerName ?? "—"}</td>
-                      <td className="px-4 py-2">{c.method}</td>
-                      <td className="px-4 py-2">
-                        {CHARGE_STATUS_LABEL[c.status] ?? c.status}
-                      </td>
-                      <td className="px-4 py-2 text-right">
-                        {centsToBRL(c.amountCents)}
-                      </td>
-                      <td className="px-4 py-2 text-right text-brand-600">
-                        {new Date(c.createdAt).toLocaleDateString("pt-BR")}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+        {error ? (
+          <section className="dx-error" role="alert">
+            <p>{error}</p>
+            <button type="button" onClick={retry}>
+              Carregar de novo
+            </button>
+          </section>
+        ) : !summary ? (
+          <Skeleton />
+        ) : (
+          <Overview summary={summary} previous={previous} periodDays={periodDays}>
+            <Performance series={series} stale={seriesStale && series !== null} error={seriesError} />
+          </Overview>
+        )}
       </main>
     </>
   );
 }
 
-function compareMoney(current: number, previous: number) {
-  return compareNumber(current, previous);
-}
-
-function compareNumber(current: number, previous: number) {
-  if (previous === 0) return current === 0 ? "Sem variação" : "Novo no período";
-  const change = ((current - previous) / previous) * 100;
-  const sign = change > 0 ? "+" : "";
-  return `${sign}${change.toFixed(1)}% vs. anterior`;
-}
-
-function compareRate(current: number | null, previous: number | null) {
-  if (current === null || previous === null) return "Sem dados para comparar";
-  const points = (current - previous) * 100;
-  const sign = points > 0 ? "+" : "";
-  return `${sign}${points.toFixed(1)} p.p. vs. anterior`;
-}
-
-function Card({
-  label,
-  value,
-  hint,
-  comparison,
-  icon,
+function Overview({
+  summary,
+  previous,
+  periodDays,
+  children,
 }: {
-  label: string;
-  value: string;
-  hint?: string;
-  comparison?: string;
-  icon: string;
+  summary: DashboardSummary;
+  previous: DashboardSummary | null;
+  periodDays: number;
+  children: React.ReactNode;
 }) {
+  const volumeChange = change(summary.volumeProcessedCents, previous?.volumeProcessedCents);
+  const counted = BAR_ORDER.map((status) => ({ status, count: summary.statusBreakdown.find((row) => row.status === status)?.count ?? 0 })).filter(
+    (row) => row.count > 0,
+  );
+  const total = counted.reduce((sum, row) => sum + row.count, 0);
+  const approvalPoints =
+    summary.approvalRate !== null && previous?.approvalRate != null ? (summary.approvalRate - previous.approvalRate) * 100 : null;
+
   return (
-    <div className="dashboard-metric-card">
-      <div className="dashboard-metric-top">
-        <p>{label}</p>
-        <span aria-hidden="true">{icon}</span>
-      </div>
-      <p className="dashboard-metric-value">{value}</p>
-      <div className="dashboard-metric-foot">
-        <span>{comparison ?? hint ?? "Acumulado atual"}</span>
-        {comparison && <i aria-hidden="true">↗</i>}
-      </div>
+    <>
+      <section className="dx-slab" aria-labelledby="dx-balance">
+        <div className="dx-balance">
+          <h2 id="dx-balance">Saldo disponível</h2>
+          <p className="dx-figure">{brl(summary.balance.availableCents)}</p>
+          <Link href="/charges/new" className="dx-action">
+            Nova cobrança
+          </Link>
+        </div>
+        <div className="dx-slip">
+          <p className="dx-slip-title">
+            <span>Movimento</span>
+            <span>Últimos {periodDays} dias</span>
+          </p>
+          <dl className="dx-slip-rows" aria-label={`Movimento dos últimos ${periodDays} dias`}>
+            <div>
+              <dt>Volume aprovado</dt>
+              <span className="dx-dots" aria-hidden="true" />
+              <dd>{brl(summary.volumeProcessedCents)}</dd>
+            </div>
+            {volumeChange && <p className={`dx-change is-${volumeChange.dir}`}>{volumeChange.text}</p>}
+            <div>
+              <dt>Taxas no período</dt>
+              <span className="dx-dots" aria-hidden="true" />
+              <dd>− {brl(summary.feesChargedCents)}</dd>
+            </div>
+            <div>
+              <dt>Aguardando pagamento</dt>
+              <span className="dx-dots" aria-hidden="true" />
+              <dd>{brl(summary.balance.pendingCents)}</dd>
+            </div>
+            <p className="dx-slip-note">{summary.balance.pendingCount === 1 ? "1 cobrança em aberto" : `${summary.balance.pendingCount} cobranças em aberto`}</p>
+          </dl>
+          <p className="dx-slip-total">
+            <span>Aprovado menos taxas</span>
+            <span>{brl(summary.volumeProcessedCents - summary.feesChargedCents)}</span>
+          </p>
+        </div>
+      </section>
+
+      {children}
+
+      <section className="dx-health" aria-labelledby="dx-health-title">
+        <div className="dx-health-head">
+          <h2 id="dx-health-title">Cobranças do período</h2>
+          <p>{total === 0 ? "Nenhuma cobrança criada no período." : `${total} ${total === 1 ? "cobrança" : "cobranças"} em ${periodDays} dias`}</p>
+        </div>
+
+        {total === 0 ? (
+          <div className="dx-empty">
+            <p>Crie uma cobrança por Pix, boleto ou cartão e acompanhe aqui como cada uma termina.</p>
+            <Link href="/charges/new">Criar a primeira cobrança</Link>
+          </div>
+        ) : (
+          <>
+            <div className="dx-bar" role="img" aria-label={counted.map((row) => `${CHARGE_STATUS[row.status]?.label ?? row.status}: ${row.count}`).join(", ")}>
+              {counted.map((row) => (
+                <span key={row.status} className={`tone-${CHARGE_STATUS[row.status]?.tone ?? "off"}`} style={{ flexGrow: row.count }} />
+              ))}
+            </div>
+            <ul className="dx-legend">
+              {counted.map((row) => (
+                <li key={row.status}>
+                  <span className={`dx-swatch tone-${CHARGE_STATUS[row.status]?.tone ?? "off"}`} aria-hidden="true" />
+                  {CHARGE_STATUS[row.status]?.label ?? row.status}
+                  <strong>{row.count}</strong>
+                  <em>{Math.round((row.count / total) * 100)}%</em>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+
+        <dl className="dx-facts">
+          <div>
+            <dt>Aprovação</dt>
+            <dd>{summary.approvalRate === null ? "—" : `${(summary.approvalRate * 100).toFixed(1).replace(".", ",")}%`}</dd>
+            <p>
+              {approvalPoints === null
+                ? "aprovadas sobre aprovadas e recusadas"
+                : `${approvalPoints > 0 ? "+" : ""}${approvalPoints.toFixed(1).replace(".", ",")} ponto${Math.abs(approvalPoints) >= 2 ? "s" : ""} sobre o período anterior`}
+            </p>
+          </div>
+          <div>
+            <dt>Estornos</dt>
+            <dd>{summary.refundCount}</dd>
+            <p>{change(summary.refundCount, previous?.refundCount)?.text ?? "no período"}</p>
+          </div>
+          <div>
+            <dt>Chargebacks</dt>
+            <dd className={summary.chargebackCount > 0 ? "is-alert" : undefined}>{summary.chargebackCount}</dd>
+            <p>{summary.chargebackCount > 0 ? "abra a cobrança para ver a disputa" : "nenhuma disputa aberta no período"}</p>
+          </div>
+        </dl>
+      </section>
+
+      <section className="dx-activity" aria-labelledby="dx-activity-title">
+        <div className="dx-activity-head">
+          <h2 id="dx-activity-title">Atividade recente</h2>
+          <Link href="/charges">Todas as cobranças</Link>
+        </div>
+        {summary.recentCharges.length === 0 ? (
+          <p className="dx-muted">As cobranças criadas aparecem aqui, da mais nova para a mais antiga.</p>
+        ) : (
+          <ol className="dx-rows">
+            {summary.recentCharges.map((charge) => {
+              const status = CHARGE_STATUS[charge.status] ?? { label: charge.status, tone: "off" };
+              return (
+                <li key={charge.id}>
+                  <Link href={`/charges/${charge.id}`}>
+                    <span className="dx-who">
+                      <strong>{charge.customerName ?? "Cliente sem nome"}</strong>
+                      <span>{METHOD_LABEL[charge.method] ?? charge.method}</span>
+                    </span>
+                    <span className={`dx-status tone-${status.tone}`}>{status.label}</span>
+                    <span className="dx-when">{relativeDate(charge.createdAt)}</span>
+                    <span className="dx-amount">{brl(charge.amountCents)}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
+    </>
+  );
+}
+
+function Skeleton() {
+  return (
+    <div aria-busy="true" aria-label="Carregando os números do período">
+      <div className="dx-slab dx-skeleton" />
+      <div className="dx-skeleton dx-skeleton-row" />
+      <div className="dx-skeleton dx-skeleton-row" />
     </div>
+  );
+}
+
+function FullScreen({ text, tone }: { text: string; tone?: "error" }) {
+  return (
+    <main className="min-h-screen flex items-center justify-center px-4">
+      <p className={`text-sm ${tone === "error" ? "text-red-700" : "text-brand-600"}`}>{text}</p>
+    </main>
   );
 }
