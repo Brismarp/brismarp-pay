@@ -1,5 +1,6 @@
 import {
   extractAsaasCheckout,
+  extractAsaasSettlement,
   extractAsaasPaymentId,
   mapAsaasEventType,
   mapAsaasPaymentStatus,
@@ -51,5 +52,23 @@ describe('Asaas status mapper', () => {
       invoiceUrl: 'https://asaas.com/i/abc',
       bankSlipUrl: undefined,
     });
+  });
+});
+
+describe('extractAsaasSettlement', () => {
+  it('lê líquido e datas da Asaas (horário de Brasília) para a liquidação', () => {
+    expect(
+      extractAsaasSettlement({ netValue: 49.01, paymentDate: '2026-10-20', estimatedCreditDate: '2026-10-20', creditDate: '2026-10-20' }),
+    ).toEqual({
+      netValueCents: 4901,
+      paidAt: '2026-10-20T03:00:00.000Z',
+      estimatedCreditDate: '2026-10-20T03:00:00.000Z',
+      creditDate: '2026-10-20T03:00:00.000Z',
+    });
+  });
+
+  it('cobrança pendente não tem liquidação; data em formato inesperado é ignorada', () => {
+    expect(extractAsaasSettlement({ status: 'PENDING' })).toBeUndefined();
+    expect(extractAsaasSettlement({ creditDate: '20/10/2026', netValue: 'x' })).toBeUndefined();
   });
 });

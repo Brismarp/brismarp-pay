@@ -3,7 +3,7 @@ import { JwtOrApiKeyGuard } from '../../api-keys/guards/jwt-or-api-key.guard';
 import { CompanyRolesGuard } from '../../auth/guards/company-roles.guard';
 import { CompanyRoles } from '../../auth/guards/company-roles.decorator';
 import { RequireScopes } from '../../auth/guards/require-scopes.decorator';
-import { LedgerService } from '../services/ledger.service';
+import { LedgerService, centsToNumber } from '../services/ledger.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 const MAX_PAGE_SIZE = 100;
@@ -45,6 +45,12 @@ export class LedgerController {
       this.prisma.ledgerEntry.count({ where: { companyId } }),
     ]);
 
-    return { items, total, page: pageNum, pageSize: size, totalPages: Math.ceil(total / size) };
+    return {
+      items: items.map((entry) => ({ ...entry, balanceAfterCents: centsToNumber(entry.balanceAfterCents) })),
+      total,
+      page: pageNum,
+      pageSize: size,
+      totalPages: Math.ceil(total / size),
+    };
   }
 }

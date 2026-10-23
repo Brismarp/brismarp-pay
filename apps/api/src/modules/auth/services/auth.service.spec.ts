@@ -4,6 +4,7 @@ import { UnauthorizedException, ConflictException, ForbiddenException } from '@n
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
 import { MailService } from './mail.service';
+import { MfaService } from './mfa.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 // Mock leve do Prisma — testes unitários não dependem de banco real.
@@ -35,6 +36,7 @@ function createPrismaMock() {
 }
 
 describe('AuthService', () => {
+  const mfa = { verifyLogin: jest.fn() };
   let authService: AuthService;
   let prisma: ReturnType<typeof createPrismaMock>;
 
@@ -50,6 +52,7 @@ describe('AuthService', () => {
           useValue: { sign: jest.fn().mockReturnValue('fake.jwt.token') },
         },
         { provide: MailService, useValue: { send: jest.fn() } },
+        { provide: MfaService, useValue: mfa },
       ],
     }).compile();
 
@@ -168,6 +171,47 @@ describe('AuthService', () => {
       await expect(
         authService.login({ email: 'ana@empresa.com', password: 'senhaCorreta123' }, '127.0.0.1'),
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('com 2FA ativo, código errado é recusado e conta como tentativa falha', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        passwordHash,
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+        twoFactorEnabled: true,
+      });
+      prisma.user.update.mockResolvedValue({ failedLoginAttempts: 1 });
+      mfa.verifyLogin.mockResolvedValue(false);
+
+      await expect(
+        authService.login(
+          { email: 'ana@empresa.com', password: 'senhaCorreta123', twoFactorCode: '000000' },
+          '127.0.0.1',
+        ),
+      ).rejects.toThrow('Código de verificação inválido.');
+      expect(mfa.verifyLogin).toHaveBeenCalledWith('user-1', '000000');
+      expect(prisma.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { failedLoginAttempts: { increment: 1 } } }),
+      );
+    });
+
+    it('com 2FA ativo e código válido, o login segue normalmente', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        passwordHash,
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+        twoFactorEnabled: true,
+      });
+      prisma.user.update.mockResolvedValue({});
+      mfa.verifyLogin.mockResolvedValue(true);
+
+      const tokens = await authService.login(
+        { email: 'ana@empresa.com', password: 'senhaCorreta123', twoFactorCode: '123456' },
+        '127.0.0.1',
+      );
+      expect(tokens.accessToken).toBe('fake.jwt.token');
     });
 
     it('exige código de 2FA quando habilitado', async () => {

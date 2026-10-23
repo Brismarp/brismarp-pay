@@ -26,12 +26,38 @@ export interface CreatePaymentInput {
   };
   idempotencyKey: string;
   metadata?: Record<string, unknown>;
+  /** Cartão digitado no checkout transparente. Só em memória: nunca gravar, logar nem devolver. */
+  card?: CardInput;
+}
+
+export interface CardInput {
+  holderName: string;
+  number: string;
+  expiryMonth: string;
+  expiryYear: string;
+  cvv: string;
+  /** Dados do titular que o processador exige para cartão. */
+  holder: { name: string; email: string; document: string; postalCode: string; addressNumber: string; phone: string };
+  /** IP do comprador, exigido pela análise antifraude do processador. */
+  remoteIp: string;
+}
+
+/**
+ * Liquidação informada pelo processador. Datas em ISO 8601; o saque só considera
+ * disponível o que tem creditDate (crédito efetivamente liberado na conta).
+ */
+export interface ProviderSettlement {
+  netValueCents?: number;
+  paidAt?: string;
+  estimatedCreditDate?: string;
+  creditDate?: string;
 }
 
 export interface ProviderPaymentResult {
   providerPaymentId: string;
   status: 'PENDING' | 'PROCESSING' | 'APPROVED' | 'DECLINED' | 'FAILED';
   raw: Record<string, unknown>; // payload bruto do provider, para auditoria/debug
+  settlement?: ProviderSettlement;
 }
 
 export interface RefundInput {
@@ -47,6 +73,7 @@ export interface WebhookProcessingResult {
   raw: Record<string, unknown>;
   /** Resultado da validação feita pelo adaptador concreto. */
   signatureValid?: boolean;
+  settlement?: ProviderSettlement;
 }
 
 export interface PaymentProvider {

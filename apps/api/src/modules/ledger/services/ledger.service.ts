@@ -30,9 +30,9 @@ export class LedgerService {
       orderBy: { createdAt: 'desc' },
     });
 
-    const currentBalance = lastEntry?.balanceAfterCents ?? 0;
+    const currentBalance = BigInt(lastEntry?.balanceAfterCents ?? 0);
     const isCredit = params.type === 'CREDIT';
-    const delta = isCredit ? params.amountCents : -params.amountCents;
+    const delta = BigInt(isCredit ? params.amountCents : -params.amountCents);
     const balanceAfterCents = currentBalance + delta;
     const createdAt = new Date(Math.max(Date.now(), (lastEntry?.createdAt?.getTime() ?? 0) + 1));
 
@@ -56,6 +56,14 @@ export class LedgerService {
       where: { companyId },
       orderBy: { createdAt: 'desc' },
     });
-    return lastEntry?.balanceAfterCents ?? 0;
+    return centsToNumber(lastEntry?.balanceAfterCents ?? 0);
   }
+}
+
+/**
+ * O banco guarda o saldo em BIGINT; a API devolve number (JSON não serializa bigint).
+ * number representa centavos com exatidão até Number.MAX_SAFE_INTEGER (~R$ 90 trilhões).
+ */
+export function centsToNumber(value: bigint | number): number {
+  return typeof value === 'bigint' ? Number(value) : value;
 }

@@ -2,7 +2,8 @@ import { Body, Controller, Get, Post, Req, Res, HttpCode, HttpStatus, UseGuards,
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { AuthService } from '../services/auth.service';
-import { RegisterDto, LoginDto, RefreshTokenDto, TokenDto, ForgotPasswordDto, ResetPasswordDto, ChangePasswordDto } from '../dtos/auth.dto';
+import { RegisterDto, LoginDto, RefreshTokenDto, TokenDto, ForgotPasswordDto, ResetPasswordDto, ChangePasswordDto, MfaCodeDto } from '../dtos/auth.dto';
+import { MfaService } from '../services/mfa.service';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { CurrentUser } from '../decorators/current-user.decorator';
 
@@ -10,7 +11,10 @@ const REFRESH_COOKIE = 'bpay_refresh_token';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly mfa: MfaService,
+  ) {}
 
   @Post('register')
   @Throttle({ default: { limit: 5, ttl: 60_000 } }) // 5 registros/min por IP — mitiga criação massiva de contas
@@ -98,6 +102,36 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   changePassword(@CurrentUser() user: { id: string }, @Body() dto: ChangePasswordDto) {
     return this.authService.changePassword(user.id, dto.currentPassword, dto.newPassword);
+  }
+
+  @Get('mfa')
+  @UseGuards(JwtAuthGuard)
+  mfaStatus(@CurrentUser() user: { id: string }) {
+    return this.mfa.status(user.id);
+  }
+
+  @Post('mfa/setup')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  mfaSetup(@CurrentUser() user: { id: string }) {
+    return this.mfa.setup(user.id);
+  }
+
+  @Post('mfa/enable')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  mfaEnable(@CurrentUser() user: { id: string }, @Body() dto: MfaCodeDto) {
+    return this.mfa.enable(user.id, dto.code);
+  }
+
+  @Post('mfa/disable')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  mfaDisable(@CurrentUser() user: { id: string }, @Body() dto: MfaCodeDto) {
+    return this.mfa.disable(user.id, dto.code);
   }
 
   private setRefreshCookie(res: Response, token: string) {

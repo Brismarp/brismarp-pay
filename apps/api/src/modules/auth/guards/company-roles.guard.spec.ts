@@ -25,11 +25,11 @@ function mockExecutionContext(params: {
 
 describe('CompanyRolesGuard', () => {
   let guard: CompanyRolesGuard;
-  let prisma: { companyUser: { findFirst: jest.Mock } };
+  let prisma: { companyUser: { findFirst: jest.Mock }; company: { findUnique: jest.Mock } };
   let reflector: { getAllAndOverride: jest.Mock };
 
   beforeEach(async () => {
-    prisma = { companyUser: { findFirst: jest.fn() } };
+    prisma = { companyUser: { findFirst: jest.fn() }, company: { findUnique: jest.fn() } };
     reflector = { getAllAndOverride: jest.fn() };
 
     const moduleRef = await Test.createTestingModule({
@@ -87,6 +87,49 @@ describe('CompanyRolesGuard', () => {
     const request = ctx.switchToHttp().getRequest();
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
     expect((request as any).companyContext).toEqual({ companyId: 'company-1', role: 'ADMIN' });
+  });
+
+  describe('empresa operacional (@RequireOperationalCompany)', () => {
+    function metadata(values: Record<string, unknown>) {
+      reflector.getAllAndOverride.mockImplementation((key: string) => values[key]);
+    }
+
+    it.each(['SUSPENDED', 'BLOCKED'])('bloqueia escrita financeira de empresa %s', async (status) => {
+      metadata({ companyRoles: ['OWNER'], requireOperationalCompany: true });
+      prisma.companyUser.findFirst.mockResolvedValue({ role: 'OWNER' });
+      prisma.company.findUnique.mockResolvedValue({ status });
+
+      await expect(guard.canActivate(mockExecutionContext({ userId: 'user-1', companyId: 'company-1' }))).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+
+    it.each(['ACTIVE', 'PENDING_KYB'])('permite empresa %s', async (status) => {
+      metadata({ companyRoles: ['OWNER'], requireOperationalCompany: true });
+      prisma.companyUser.findFirst.mockResolvedValue({ role: 'OWNER' });
+      prisma.company.findUnique.mockResolvedValue({ status });
+
+      await expect(guard.canActivate(mockExecutionContext({ userId: 'user-1', companyId: 'company-1' }))).resolves.toBe(true);
+    });
+
+    it('vale também para API Key', async () => {
+      metadata({ requireScopes: ['charges:write'], requireOperationalCompany: true });
+      prisma.company.findUnique.mockResolvedValue({ status: 'BLOCKED' });
+      const ctx = mockExecutionContext({
+        companyId: 'company-1',
+        apiKey: { id: 'key-1', companyId: 'company-1', scopes: ['charges:write'] },
+      });
+
+      await expect(guard.canActivate(ctx)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('rotas sem a marcação não consultam o status (leituras seguem liberadas)', async () => {
+      metadata({ companyRoles: ['OWNER'] });
+      prisma.companyUser.findFirst.mockResolvedValue({ role: 'OWNER' });
+
+      await expect(guard.canActivate(mockExecutionContext({ userId: 'user-1', companyId: 'company-1' }))).resolves.toBe(true);
+      expect(prisma.company.findUnique).not.toHaveBeenCalled();
+    });
   });
 
   describe('API Key', () => {

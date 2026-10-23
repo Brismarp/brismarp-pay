@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { COMPANY_ROLES_KEY } from './company-roles.decorator';
 import { REQUIRE_SCOPES_KEY } from './require-scopes.decorator';
+import { NON_OPERATIONAL_COMPANY_STATUSES, REQUIRE_OPERATIONAL_COMPANY_KEY } from './require-operational-company.decorator';
 
 /**
  * Garante isolamento de tenant e autorização:
@@ -24,7 +25,9 @@ export class CompanyRolesGuard implements CanActivate {
     const companyId = request.params.companyId ?? request.headers['x-company-id'];
 
     if (request.apiKey) {
-      return this.authorizeApiKey(context, request, companyId);
+      this.authorizeApiKey(context, request, companyId);
+      await this.assertOperationalCompany(context, companyId);
+      return true;
     }
 
     const requiredRoles = this.reflector.getAllAndOverride<string[]>(COMPANY_ROLES_KEY, [
@@ -48,7 +51,25 @@ export class CompanyRolesGuard implements CanActivate {
     }
 
     request.companyContext = { companyId, role: membership.role };
+    await this.assertOperationalCompany(context, companyId);
     return true;
+  }
+
+  /** Empresas suspensas ou bloqueadas não executam operações financeiras novas. */
+  private async assertOperationalCompany(context: ExecutionContext, companyId: string) {
+    const required = this.reflector.getAllAndOverride<unknown>(REQUIRE_OPERATIONAL_COMPANY_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (required !== true) return;
+
+    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { status: true } });
+    if (!company) throw new ForbiddenException('Empresa não encontrada.');
+    if ((NON_OPERATIONAL_COMPANY_STATUSES as readonly string[]).includes(company.status)) {
+      throw new ForbiddenException(
+        'Esta empresa está suspensa ou bloqueada. Operações financeiras estão desativadas; fale com o suporte.',
+      );
+    }
   }
 
   private authorizeApiKey(context: ExecutionContext, request: any, companyId: string | undefined): boolean {

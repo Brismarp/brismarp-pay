@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
+import { isProductionRuntime } from '../../../shared/runtime-mode';
 
 @Injectable()
 export class MailService {
@@ -8,7 +9,13 @@ export class MailService {
   async send(to: string, subject: string, text: string, html: string): Promise<void> {
     const host = process.env.SMTP_HOST?.trim();
     if (!host) {
-      this.logger.log(`SMTP ausente. E-mail para ${to}: ${subject}\n${text}`);
+      // O corpo traz links de uso único (redefinir senha, confirmar e-mail).
+      // Em produção ele nunca vai para o log: quem lê o log tomaria a conta.
+      if (isProductionRuntime()) {
+        this.logger.warn(`SMTP ausente: e-mail "${subject}" não enviado.`);
+      } else {
+        this.logger.log(`SMTP ausente (desenvolvimento). E-mail para ${to}: ${subject}\n${text}`);
+      }
       return;
     }
 
@@ -32,7 +39,7 @@ export class MailService {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'falha desconhecida';
-      this.logger.error(`Falha ao enviar e-mail para ${to}: ${message}\n${text}`);
+      this.logger.error(`Falha ao enviar e-mail "${subject}": ${message}`);
     }
   }
 }

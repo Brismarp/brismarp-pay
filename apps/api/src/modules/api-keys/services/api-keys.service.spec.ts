@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { ApiKeysService } from './api-keys.service';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -61,6 +61,47 @@ describe('ApiKeysService', () => {
     expect(createArgs.keyHash).not.toBe(result.key);
     expect(createArgs.name).toBe('Integração');
     expect(createArgs.companyId).toBe('company-1');
+  });
+
+  it('DEVELOPER não emite chave de produção', async () => {
+    await expect(
+      service.generate(
+        'company-1',
+        { name: 'Prod', environment: ApiKeyEnvironmentDto.PRODUCTION, scopes: ['charges:write'] },
+        'DEVELOPER',
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.apiKey.create).not.toHaveBeenCalled();
+  });
+
+  it('DEVELOPER emite chave de sandbox', async () => {
+    prisma.apiKey.create.mockResolvedValue({ id: 'key-1', environment: 'SANDBOX', scopes: ['charges:write'] });
+
+    await service.generate(
+      'company-1',
+      { name: 'Sandbox', environment: ApiKeyEnvironmentDto.SANDBOX, scopes: ['charges:write'] },
+      'DEVELOPER',
+    );
+    expect(prisma.apiKey.create).toHaveBeenCalled();
+  });
+
+  it('DEVELOPER não rotaciona nem revoga chave de produção', async () => {
+    prisma.apiKey.findFirst.mockResolvedValue({ id: 'prod-key', environment: 'PRODUCTION', scopes: [], revokedAt: null });
+
+    await expect(service.rotate('company-1', 'prod-key', 'DEVELOPER')).rejects.toThrow(ForbiddenException);
+    await expect(service.revoke('company-1', 'prod-key', 'DEVELOPER')).rejects.toThrow(ForbiddenException);
+    expect(prisma.apiKey.update).not.toHaveBeenCalled();
+  });
+
+  it('OWNER emite chave de produção', async () => {
+    prisma.apiKey.create.mockResolvedValue({ id: 'key-2', environment: 'PRODUCTION', scopes: ['charges:write'] });
+
+    await service.generate(
+      'company-1',
+      { name: 'Prod', environment: ApiKeyEnvironmentDto.PRODUCTION, scopes: ['charges:write'] },
+      'OWNER',
+    );
+    expect(prisma.apiKey.create).toHaveBeenCalled();
   });
 
   it('rejeita escopos que não estão na lista permitida', async () => {

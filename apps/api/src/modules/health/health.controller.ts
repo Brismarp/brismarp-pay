@@ -1,13 +1,7 @@
 import { Controller, Get } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PaymentRecoveryQueue } from '../../infrastructure/queues/payment-recovery.queue';
-
-function paymentsMode(): 'sandbox' | 'production' {
-  const provider = (process.env.PAYMENT_PROVIDER ?? 'mock').toLowerCase();
-  if (provider !== 'asaas') return 'sandbox';
-  const base = (process.env.ASAAS_BASE_URL ?? 'https://api-sandbox.asaas.com').toLowerCase();
-  return base.includes('sandbox') ? 'sandbox' : 'production';
-}
+import { paymentsMode } from '../../shared/runtime-mode';
 
 @Controller('health')
 export class HealthController {

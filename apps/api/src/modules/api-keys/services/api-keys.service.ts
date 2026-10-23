@@ -1,14 +1,21 @@
-import { ConflictException, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { ApiKeyEnvironmentDto, AVAILABLE_SCOPES, CreateApiKeyDto } from '../dtos/create-api-key.dto';
+
+/**
+ * DEVELOPER integra em sandbox. Chaves de PRODUCTION movimentam dinheiro real
+ * (inclusive estorno via charges:write), então só OWNER/ADMIN as emitem ou gerenciam.
+ */
+const SANDBOX_ONLY_ROLES = ['DEVELOPER'];
 
 @Injectable()
 export class ApiKeysService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async generate(companyId: string, dto: CreateApiKeyDto) {
+  async generate(companyId: string, dto: CreateApiKeyDto, actorRole?: string) {
     this.validateScopes(dto.scopes);
+    this.assertRoleCanManage(actorRole, dto.environment);
     const rawKey = `bpay_${dto.environment.toLowerCase()}_${crypto.randomBytes(32).toString('hex')}`;
     const prefix = rawKey.slice(0, 16);
     const created = await this.prisma.apiKey.create({
@@ -25,16 +32,18 @@ export class ApiKeysService {
     });
   }
 
-  async revoke(companyId: string, apiKeyId: string) {
+  async revoke(companyId: string, apiKeyId: string, actorRole?: string) {
     const key = await this.prisma.apiKey.findFirst({ where: { id: apiKeyId, companyId } });
     if (!key) throw new NotFoundException('API Key não encontrada.');
+    this.assertRoleCanManage(actorRole, key.environment);
     if (key.revokedAt) return { id: key.id, revokedAt: key.revokedAt, alreadyRevoked: true };
     return this.prisma.apiKey.update({ where: { id: key.id }, data: { revokedAt: new Date() }, select: { id: true, prefix: true, revokedAt: true } });
   }
 
-  async rotate(companyId: string, apiKeyId: string) {
+  async rotate(companyId: string, apiKeyId: string, actorRole?: string) {
     const current = await this.prisma.apiKey.findFirst({ where: { id: apiKeyId, companyId } });
     if (!current) throw new NotFoundException('API Key não encontrada.');
+    this.assertRoleCanManage(actorRole, current.environment);
     if (current.revokedAt) throw new ConflictException('Não é possível rotacionar uma API Key já revogada.');
     const rawKey = `bpay_${current.environment.toLowerCase()}_${crypto.randomBytes(32).toString('hex')}`;
     const created = await this.prisma.$transaction(async tx => {
@@ -49,6 +58,12 @@ export class ApiKeysService {
     if (!key || key.revokedAt) return null;
     void this.prisma.apiKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } }).catch(() => undefined);
     return key;
+  }
+
+  private assertRoleCanManage(actorRole: string | undefined, environment: string) {
+    if (actorRole && SANDBOX_ONLY_ROLES.includes(actorRole) && environment !== 'SANDBOX') {
+      throw new ForbiddenException('Seu papel gerencia apenas chaves de sandbox. Peça a um OWNER ou ADMIN.');
+    }
   }
 
   private validateScopes(scopes: string[]) {

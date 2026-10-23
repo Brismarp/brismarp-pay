@@ -31,6 +31,17 @@ export class RedisService implements OnModuleDestroy {
     return this.client.set(key, value, 'EX', ttlSeconds, 'NX');
   }
 
+  /** Contador com validade: a janela começa no primeiro incremento. */
+  async increment(key: string, ttlSeconds: number) {
+    const count = await this.client.incr(key);
+    if (count === 1) await this.client.expire(key, ttlSeconds);
+    return count;
+  }
+
+  async getCount(key: string) {
+    return Number((await this.client.get(key)) ?? 0);
+  }
+
   async del(key: string) {
     return this.client.del(key);
   }

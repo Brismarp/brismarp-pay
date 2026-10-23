@@ -21,6 +21,16 @@ export class DashboardController {
     return this.dashboardService.getSummary(companyId, fromDate, toDate);
   }
 
+  @Get('timeseries')
+  @CompanyRoles('OWNER', 'ADMIN', 'FINANCE', 'OPERATOR', 'VIEWER')
+  async getTimeseries(
+    @Param('companyId') companyId: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.dashboardService.getTimeseries(companyId, this.parseDate(from), this.parseDate(to));
+  }
+
   private parseDate(value?: string): Date | undefined {
     if (!value) return undefined;
     const parsed = new Date(value);

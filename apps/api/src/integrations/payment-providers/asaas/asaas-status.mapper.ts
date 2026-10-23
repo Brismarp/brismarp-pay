@@ -1,5 +1,5 @@
 import { ChargeStatus } from '@prisma/client';
-import { ProviderPaymentResult } from '../payment-provider.interface';
+import { ProviderPaymentResult, ProviderSettlement } from '../payment-provider.interface';
 
 /**
  * Status Asaas → domínio Brismar Pay.
@@ -96,4 +96,24 @@ export function extractAsaasCheckout(payload: Record<string, unknown>) {
     return undefined;
   }
   return checkout;
+}
+
+/** Data da Asaas (AAAA-MM-DD, horário de Brasília) → instante ISO do início do dia em São Paulo. */
+function asaasDate(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+  return new Date(`${value}T00:00:00-03:00`).toISOString();
+}
+
+/**
+ * Liquidação de uma cobrança Asaas: netValue (líquido após a tarifa da Asaas),
+ * paymentDate (liquidação), estimatedCreditDate e creditDate (crédito disponível).
+ */
+export function extractAsaasSettlement(payment: Record<string, unknown>): ProviderSettlement | undefined {
+  const settlement: ProviderSettlement = {
+    netValueCents: typeof payment.netValue === 'number' && Number.isFinite(payment.netValue) ? Math.round(payment.netValue * 100) : undefined,
+    paidAt: asaasDate(payment.paymentDate),
+    estimatedCreditDate: asaasDate(payment.estimatedCreditDate),
+    creditDate: asaasDate(payment.creditDate),
+  };
+  return Object.values(settlement).some((v) => v !== undefined) ? settlement : undefined;
 }

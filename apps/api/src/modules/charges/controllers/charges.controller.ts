@@ -1,8 +1,9 @@
-import { Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Headers, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtOrApiKeyGuard } from '../../api-keys/guards/jwt-or-api-key.guard';
 import { CompanyRolesGuard } from '../../auth/guards/company-roles.guard';
 import { CompanyRoles } from '../../auth/guards/company-roles.decorator';
 import { RequireScopes } from '../../auth/guards/require-scopes.decorator';
+import { RequireOperationalCompany } from '../../auth/guards/require-operational-company.decorator';
 import { CurrentActor, RequestActor } from '../../auth/decorators/current-actor.decorator';
 import { ChargesService } from '../services/charges.service';
 import { CreateChargeDto } from '../dtos/create-charge.dto';
@@ -17,6 +18,7 @@ export class ChargesController {
   @Post()
   @CompanyRoles('OWNER', 'ADMIN', 'FINANCE', 'OPERATOR')
   @RequireScopes('charges:write')
+  @RequireOperationalCompany()
   create(
     @Param('companyId') companyId: string,
     @CurrentActor() actor: RequestActor,
@@ -77,13 +79,15 @@ export class ChargesController {
   @Patch(':chargeId/refund')
   @CompanyRoles('OWNER', 'ADMIN', 'FINANCE')
   @RequireScopes('charges:write')
+  @RequireOperationalCompany()
   refund(
     @Param('companyId') companyId: string,
     @Param('chargeId') chargeId: string,
     @CurrentActor() actor: RequestActor,
     @Body() dto: RefundChargeDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    return this.chargesService.refund(companyId, chargeId, actor, dto.reason);
+    return this.chargesService.refund(companyId, chargeId, actor, dto.reason, dto.amountCents, idempotencyKey);
   }
 
   /**
@@ -94,6 +98,7 @@ export class ChargesController {
   @Patch(':chargeId/simulate-confirmation')
   @CompanyRoles('OWNER', 'ADMIN', 'FINANCE', 'OPERATOR')
   @RequireScopes('charges:write')
+  @RequireOperationalCompany()
   simulateConfirmation(
     @Param('companyId') companyId: string,
     @Param('chargeId') chargeId: string,

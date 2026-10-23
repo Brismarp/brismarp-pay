@@ -39,7 +39,8 @@ async function bootstrap() {
     reconciling = true;
     try {
       const result = await charges.reconcilePendingPayments();
-      console.info(JSON.stringify({ event: 'payment-reconciliation.completed', result }));
+      const settlements = await charges.refreshSettlements();
+      console.info(JSON.stringify({ event: 'payment-reconciliation.completed', result, settlements }));
     } catch (error) {
       console.error(JSON.stringify({ event: 'payment-reconciliation.failed', error: error instanceof Error ? error.message : 'unknown' }));
     } finally {

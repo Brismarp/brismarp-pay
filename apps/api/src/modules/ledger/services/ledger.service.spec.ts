@@ -39,12 +39,12 @@ describe('LedgerService', () => {
         performedBy: 'system',
       });
 
-      expect(entry.balanceAfterCents).toBe(10_000);
+      expect(entry.balanceAfterCents).toBe(10_000n);
     });
 
     it('CREDIT soma ao saldo anterior', async () => {
       const tx = createTxMock();
-      tx.ledgerEntry.findFirst.mockResolvedValue({ balanceAfterCents: 5_000 });
+      tx.ledgerEntry.findFirst.mockResolvedValue({ balanceAfterCents: 5_000n });
 
       const entry = await ledgerService.append(tx as any, {
         companyId: 'company-1',
@@ -55,12 +55,12 @@ describe('LedgerService', () => {
         performedBy: 'system',
       });
 
-      expect(entry.balanceAfterCents).toBe(8_000);
+      expect(entry.balanceAfterCents).toBe(8_000n);
     });
 
     it('DEBIT subtrai do saldo anterior', async () => {
       const tx = createTxMock();
-      tx.ledgerEntry.findFirst.mockResolvedValue({ balanceAfterCents: 5_000 });
+      tx.ledgerEntry.findFirst.mockResolvedValue({ balanceAfterCents: 5_000n });
 
       const entry = await ledgerService.append(tx as any, {
         companyId: 'company-1',
@@ -71,12 +71,12 @@ describe('LedgerService', () => {
         performedBy: 'user:user-1',
       });
 
-      expect(entry.balanceAfterCents).toBe(3_000);
+      expect(entry.balanceAfterCents).toBe(3_000n);
     });
 
     it('FEE é tratado como débito no cálculo de saldo', async () => {
       const tx = createTxMock();
-      tx.ledgerEntry.findFirst.mockResolvedValue({ balanceAfterCents: 10_000 });
+      tx.ledgerEntry.findFirst.mockResolvedValue({ balanceAfterCents: 10_000n });
 
       const entry = await ledgerService.append(tx as any, {
         companyId: 'company-1',
@@ -87,7 +87,23 @@ describe('LedgerService', () => {
         performedBy: 'system',
       });
 
-      expect(entry.balanceAfterCents).toBe(9_750);
+      expect(entry.balanceAfterCents).toBe(9_750n);
+    });
+
+    it('saldo acumulado acima do limite de Int 32 bits não estoura (BIGINT)', async () => {
+      const tx = createTxMock();
+      tx.ledgerEntry.findFirst.mockResolvedValue({ balanceAfterCents: 2_147_483_000n });
+
+      const entry = await ledgerService.append(tx as any, {
+        companyId: 'company-1',
+        type: 'CREDIT',
+        amountCents: 1_000_000,
+        referenceType: 'charge',
+        description: 'Cobrança grande',
+        performedBy: 'system',
+      });
+
+      expect(entry.balanceAfterCents).toBe(2_148_483_000n);
     });
 
     it('busca o último lançamento SEMPRE escopado pela empresa (isolamento de tenant)', async () => {
@@ -117,9 +133,16 @@ describe('LedgerService', () => {
     });
 
     it('retorna o balanceAfterCents do último lançamento', async () => {
-      prisma.ledgerEntry.findFirst.mockResolvedValue({ balanceAfterCents: 42_000 });
+      prisma.ledgerEntry.findFirst.mockResolvedValue({ balanceAfterCents: 42_000n });
       const balance = await ledgerService.getCurrentBalance('company-1');
       expect(balance).toBe(42_000);
+    });
+
+    it('converte saldo BIGINT para number na resposta da API', async () => {
+      prisma.ledgerEntry.findFirst.mockResolvedValue({ balanceAfterCents: 3_000_000_000n });
+      const balance = await ledgerService.getCurrentBalance('company-1');
+      expect(balance).toBe(3_000_000_000);
+      expect(typeof balance).toBe('number');
     });
   });
 });

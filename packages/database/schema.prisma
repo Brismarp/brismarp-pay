@@ -4,6 +4,7 @@
 generator client {
   provider      = "prisma-client-js"
   binaryTargets = ["native", "debian-openssl-3.0.x"]
+  output        = "../../apps/api/node_modules/.prisma/client"
 }
 
 datasource db {
@@ -24,38 +25,43 @@ enum CompanyStatus {
 }
 
 model Company {
-  id             String        @id @default(uuid())
-  legalName      String
-  tradeName      String?
-  cnpj           String        @unique
-  businessEmail  String
-  phone          String?
-  status         CompanyStatus @default(PENDING_ONBOARDING)
+  id                String        @id @default(uuid())
+  legalName         String
+  tradeName         String?
+  cnpj              String        @unique
+  businessEmail     String
+  phone             String?
+  status            CompanyStatus @default(PENDING_ONBOARDING)
   termsAcceptedAt   DateTime?
   privacyAcceptedAt DateTime?
 
-  address        Address?
-  bankAccounts   BankAccount[]
-  users          CompanyUser[]
-  customers      Customer[]
-  charges        Charge[]
-  transactions   Transaction[]
-  ledgerEntries  LedgerEntry[]
-  apiKeys        ApiKey[]
-  webhooks       Webhook[]
-  kyb            ComplianceRecord?
-  auditLogs      AuditLog[]
+  address              Address?
+  bankAccounts         BankAccount[]
+  users                CompanyUser[]
+  customers            Customer[]
+  charges              Charge[]
+  transactions         Transaction[]
+  ledgerEntries        LedgerEntry[]
+  apiKeys              ApiKey[]
+  webhooks             Webhook[]
+  kyb                  ComplianceRecord?
+  auditLogs            AuditLog[]
+  glAccounts           GlAccount[]
+  trackingIntegrations TrackingIntegration[]
+  products             Product[]
+  affiliations         Affiliation[]
+  checkoutLinks        CheckoutLink[]
 
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([cnpj])
 }
 
 model Address {
-  id         String   @id @default(uuid())
-  company    Company  @relation(fields: [companyId], references: [id])
-  companyId  String   @unique
+  id         String  @id @default(uuid())
+  company    Company @relation(fields: [companyId], references: [id])
+  companyId  String  @unique
   zipCode    String
   street     String
   number     String
@@ -63,19 +69,19 @@ model Address {
   district   String
   city       String
   state      String
-  country    String   @default("BR")
+  country    String  @default("BR")
 }
 
 model BankAccount {
-  id         String   @id @default(uuid())
-  company    Company  @relation(fields: [companyId], references: [id])
-  companyId  String
-  bankCode   String
-  agency     String
-  account    String
-  accountType String  // checking | savings
+  id             String   @id @default(uuid())
+  company        Company  @relation(fields: [companyId], references: [id])
+  companyId      String
+  bankCode       String
+  agency         String
+  account        String
+  accountType    String // checking | savings
   holderDocument String
-  createdAt  DateTime @default(now())
+  createdAt      DateTime @default(now())
 }
 
 enum ComplianceStatus {
@@ -86,37 +92,46 @@ enum ComplianceStatus {
 }
 
 model ComplianceRecord {
-  id         String            @id @default(uuid())
-  company    Company           @relation(fields: [companyId], references: [id])
-  companyId  String            @unique
-  status     ComplianceStatus  @default(NOT_STARTED)
-  notes      String?
+  id               String           @id @default(uuid())
+  company          Company          @relation(fields: [companyId], references: [id])
+  companyId        String           @unique
+  status           ComplianceStatus @default(NOT_STARTED)
+  notes            String?
   reviewedByUserId String?
-  reviewedAt DateTime?
-  createdAt  DateTime          @default(now())
-  updatedAt  DateTime          @updatedAt
+  reviewedAt       DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 }
 
 model User {
-  id                String    @id @default(uuid())
-  name              String
-  email             String    @unique
-  passwordHash      String
-  emailVerifiedAt   DateTime?
-  isPlatformAdmin   Boolean   @default(false) // acesso à área administrativa Brismar Pay
-  twoFactorEnabled  Boolean   @default(false)
-  twoFactorSecret   String?   // armazenado criptografado na camada de aplicação
-  failedLoginAttempts Int     @default(0)
-  lockedUntil       DateTime?
-  lastLoginAt       DateTime?
+  id                      String    @id @default(uuid())
+  name                    String
+  email                   String    @unique
+  passwordHash            String
+  emailVerifiedAt         DateTime?
+  isPlatformAdmin         Boolean   @default(false) // acesso à área administrativa Brismar Pay
+  twoFactorEnabled        Boolean   @default(false)
+  twoFactorSecret         String? // armazenado criptografado na camada de aplicação
+  twoFactorEnabledAt      DateTime?
+  /// Último passo TOTP aceito: impede reutilizar o mesmo código (replay).
+  twoFactorLastStep       BigInt?
+  /// Hashes SHA-256 dos códigos de recuperação ainda não usados.
+  twoFactorRecoveryHashes String[]  @default([])
+  failedLoginAttempts     Int       @default(0)
+  lockedUntil             DateTime?
+  lastLoginAt             DateTime?
 
-  companies         CompanyUser[]
-  refreshTokens     RefreshToken[]
-  auditLogs         AuditLog[]
-  emailTokens       EmailToken[]
+  companies                   CompanyUser[]
+  refreshTokens               RefreshToken[]
+  auditLogs                   AuditLog[]
+  emailTokens                 EmailToken[]
+  accessApplicationsSubmitted AccessApplication[]      @relation("AccessApplicationApplicant")
+  accessApplicationsDecided   AccessApplication[]      @relation("AccessApplicationDecider")
+  platformRoles               PlatformRoleAssignment[] @relation("PlatformRoleHolder")
+  platformRolesGranted        PlatformRoleAssignment[] @relation("PlatformRoleGrantor")
 
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([email])
 }
@@ -164,15 +179,15 @@ model CompanyUser {
 }
 
 model RefreshToken {
-  id         String   @id @default(uuid())
-  user       User     @relation(fields: [userId], references: [id])
+  id         String    @id @default(uuid())
+  user       User      @relation(fields: [userId], references: [id])
   userId     String
-  tokenHash  String   @unique
+  tokenHash  String    @unique
   deviceInfo String?
   ipAddress  String?
   expiresAt  DateTime
   revokedAt  DateTime?
-  createdAt  DateTime @default(now())
+  createdAt  DateTime  @default(now())
 }
 
 // ---------------------------------------------------------------------------
@@ -180,19 +195,19 @@ model RefreshToken {
 // ---------------------------------------------------------------------------
 
 model Customer {
-  id          String   @id @default(uuid())
-  company     Company  @relation(fields: [companyId], references: [id])
-  companyId   String
-  name        String
-  document    String   // CPF ou CNPJ
-  email       String?
-  phone       String?
-  status      String   @default("active")
+  id        String  @id @default(uuid())
+  company   Company @relation(fields: [companyId], references: [id])
+  companyId String
+  name      String
+  document  String // CPF ou CNPJ
+  email     String?
+  phone     String?
+  status    String  @default("active")
 
-  charges     Charge[]
+  charges Charge[]
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([document])
@@ -223,74 +238,90 @@ enum ChargeStatus {
 }
 
 model Charge {
-  id              String       @id @default(uuid())
-  company         Company      @relation(fields: [companyId], references: [id])
-  companyId       String
-  customer        Customer?    @relation(fields: [customerId], references: [id])
-  customerId      String?
-  method          ChargeMethod
-  status          ChargeStatus @default(PENDING)
-  amountCents     Int
-  currency        String       @default("BRL")
-  installments    Int          @default(1)
-  dueDate         DateTime?
-  expiresAt       DateTime?
+  id                String       @id @default(uuid())
+  company           Company      @relation(fields: [companyId], references: [id])
+  companyId         String
+  customer          Customer?    @relation(fields: [customerId], references: [id])
+  customerId        String?
+  method            ChargeMethod
+  status            ChargeStatus @default(PENDING)
+  amountCents       Int
+  currency          String       @default("BRL")
+  installments      Int          @default(1)
+  dueDate           DateTime?
+  expiresAt         DateTime?
   externalReference String?
-  idempotencyKey  String       @unique
-  metadata        Json?
+  idempotencyKey    String       @unique
+  metadata          Json?
 
-  providerName    String?      // qual PaymentProvider processou (ex: "mock", futuramente "getnet")
-  providerPaymentId String?    // id retornado pelo provider
+  providerName      String? // qual PaymentProvider processou (ex: "mock", futuramente "getnet")
+  providerPaymentId String? // id retornado pelo provider
 
-  transactions    Transaction[]
-  refunds         Refund[]
-  events          ChargeEvent[]
+  /// Liquidação informada pelo processador (Asaas: netValue, paymentDate, estimatedCreditDate, creditDate).
+  providerNetValueCents     Int?
+  providerPaidAt            DateTime?
+  providerEstimatedCreditAt DateTime?
+  providerCreditedAt        DateTime?
+  /// Quando o líquido desta cobrança passou de "a receber" para "disponível" no ledger de partidas dobradas.
+  settledAt                 DateTime?
 
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
+  transactions  Transaction[]
+  refunds       Refund[]
+  events        ChargeEvent[]
+  checkoutOrder CheckoutOrder?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId, status])
   @@index([idempotencyKey])
+  @@index([settledAt, providerCreditedAt])
 }
 
 /// Timeline/histórico de eventos de uma cobrança — nunca sobrescreve, apenas adiciona
 model ChargeEvent {
-  id         String   @id @default(uuid())
-  charge     Charge   @relation(fields: [chargeId], references: [id])
+  id         String        @id @default(uuid())
+  charge     Charge        @relation(fields: [chargeId], references: [id])
   chargeId   String
   fromStatus ChargeStatus?
   toStatus   ChargeStatus
-  source     String   // "system" | "webhook" | "user:<id>"
+  source     String // "system" | "webhook" | "user:<id>"
   metadata   Json?
-  createdAt  DateTime @default(now())
+  createdAt  DateTime      @default(now())
 
   @@index([chargeId])
 }
 
 model Transaction {
-  id              String   @id @default(uuid())
-  company         Company  @relation(fields: [companyId], references: [id])
-  companyId       String
-  charge          Charge?  @relation(fields: [chargeId], references: [id])
-  chargeId        String?
-  type            String   // charge | refund | fee | chargeback
-  amountCents     Int
-  feeCents        Int      @default(0)
-  netAmountCents  Int
-  status          String
-  createdAt       DateTime @default(now())
+  id             String   @id @default(uuid())
+  company        Company  @relation(fields: [companyId], references: [id])
+  companyId      String
+  charge         Charge?  @relation(fields: [chargeId], references: [id])
+  chargeId       String?
+  type           String // charge | refund | fee | chargeback
+  amountCents    Int
+  feeCents       Int      @default(0)
+  netAmountCents Int
+  status         String
+  /// Identidade do efeito financeiro (ex: "charge:<id>:settlement"). O índice único
+  /// impede que a mesma liquidação, estorno ou chargeback seja gravado duas vezes.
+  /// Nulo apenas em linhas anteriores a esta regra.
+  idempotencyKey String?  @unique
+  createdAt      DateTime @default(now())
 
   @@index([companyId, createdAt])
+  @@index([chargeId])
 }
 
 model Refund {
-  id          String   @id @default(uuid())
-  charge      Charge   @relation(fields: [chargeId], references: [id])
-  chargeId    String
-  amountCents Int
-  reason      String?
-  status      String   @default("pending")
-  createdAt   DateTime @default(now())
+  id             String   @id @default(uuid())
+  charge         Charge   @relation(fields: [chargeId], references: [id])
+  chargeId       String
+  amountCents    Int
+  reason         String?
+  status         String   @default("pending")
+  idempotencyKey String?  @unique
+  createdAt      DateTime @default(now())
 }
 
 // ---------------------------------------------------------------------------
@@ -306,17 +337,17 @@ enum LedgerEntryType {
 }
 
 model LedgerEntry {
-  id             String          @id @default(uuid())
-  company        Company         @relation(fields: [companyId], references: [id])
-  companyId      String
-  type           LedgerEntryType
-  amountCents    Int
-  balanceAfterCents Int
-  referenceType  String          // "charge" | "refund" | "payout" | "adjustment"
-  referenceId    String?
-  description    String
-  performedBy    String          // "system" ou userId
-  createdAt      DateTime        @default(now())
+  id                String          @id @default(uuid())
+  company           Company         @relation(fields: [companyId], references: [id])
+  companyId         String
+  type              LedgerEntryType
+  amountCents       Int
+  balanceAfterCents BigInt // saldo acumulado: Int (32 bits) estouraria acima de R$ 21,47 mi
+  referenceType     String // "charge" | "refund" | "payout" | "adjustment"
+  referenceId       String?
+  description       String
+  performedBy       String // "system" ou userId
+  createdAt         DateTime        @default(now())
 
   @@index([companyId, createdAt])
 }
@@ -331,17 +362,17 @@ enum ApiKeyEnvironment {
 }
 
 model ApiKey {
-  id           String            @id @default(uuid())
-  company      Company           @relation(fields: [companyId], references: [id])
-  companyId    String
-  name         String
-  prefix       String            // parte exibida ao usuário, ex: "bpay_live_ab12"
-  keyHash      String            @unique // hash da chave completa — a chave em claro nunca é persistida
-  environment  ApiKeyEnvironment
-  scopes       String[]
-  lastUsedAt   DateTime?
-  revokedAt    DateTime?
-  createdAt    DateTime          @default(now())
+  id          String            @id @default(uuid())
+  company     Company           @relation(fields: [companyId], references: [id])
+  companyId   String
+  name        String
+  prefix      String // parte exibida ao usuário, ex: "bpay_live_ab12"
+  keyHash     String            @unique // hash da chave completa — a chave em claro nunca é persistida
+  environment ApiKeyEnvironment
+  scopes      String[]
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime          @default(now())
 
   @@index([companyId])
 }
@@ -351,42 +382,42 @@ model ApiKey {
 // ---------------------------------------------------------------------------
 
 model Webhook {
-  id         String   @id @default(uuid())
-  company    Company  @relation(fields: [companyId], references: [id])
-  companyId  String
-  url        String
-  secret     String   // usado para assinar payloads enviados ao cliente
-  events     String[]
-  active     Boolean  @default(true)
-  createdAt  DateTime @default(now())
+  id        String   @id @default(uuid())
+  company   Company  @relation(fields: [companyId], references: [id])
+  companyId String
+  url       String
+  secret    String // usado para assinar payloads enviados ao cliente
+  events    String[]
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
 
   deliveries WebhookDelivery[]
 }
 
 model WebhookDelivery {
-  id           String   @id @default(uuid())
-  webhook      Webhook  @relation(fields: [webhookId], references: [id])
-  webhookId    String
-  eventType    String
-  payload      Json
-  statusCode   Int?
-  attempt      Int      @default(1)
-  succeeded    Boolean  @default(false)
-  nextRetryAt  DateTime?
-  createdAt    DateTime @default(now())
+  id          String    @id @default(uuid())
+  webhook     Webhook   @relation(fields: [webhookId], references: [id])
+  webhookId   String
+  eventType   String
+  payload     Json
+  statusCode  Int?
+  attempt     Int       @default(1)
+  succeeded   Boolean   @default(false)
+  nextRetryAt DateTime?
+  createdAt   DateTime  @default(now())
 }
 
 /// Webhooks recebidos de provedores externos (ex: futura Getnet) — auditoria bruta
 model IncomingWebhookEvent {
-  id           String   @id @default(uuid())
-  provider     String
-  eventType    String
-  payload      Json
+  id             String    @id @default(uuid())
+  provider       String
+  eventType      String
+  payload        Json
   signatureValid Boolean
-  processed    Boolean  @default(false)
-  processedAt  DateTime?
-  idempotencyKey String @unique
-  receivedAt   DateTime @default(now())
+  processed      Boolean   @default(false)
+  processedAt    DateTime?
+  idempotencyKey String    @unique
+  receivedAt     DateTime  @default(now())
 }
 
 // ---------------------------------------------------------------------------
@@ -394,29 +425,367 @@ model IncomingWebhookEvent {
 // ---------------------------------------------------------------------------
 
 model AuditLog {
-  id         String   @id @default(uuid())
-  actorUser  User?    @relation(fields: [actorUserId], references: [id])
+  id          String   @id @default(uuid())
+  actorUser   User?    @relation(fields: [actorUserId], references: [id])
   actorUserId String?
-  company    Company? @relation(fields: [companyId], references: [id])
-  companyId  String?
-  action     String
-  entity     String
-  entityId   String?
-  ipAddress  String?
-  metadata   Json?
-  createdAt  DateTime @default(now())
+  company     Company? @relation(fields: [companyId], references: [id])
+  companyId   String?
+  action      String
+  entity      String
+  entityId    String?
+  ipAddress   String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
 
   @@index([companyId, createdAt])
   @@index([actorUserId])
 }
 
 model Notification {
-  id         String   @id @default(uuid())
-  companyId  String?
-  userId     String?
-  channel    String   // email | sms | push | webhook
-  template   String
-  status     String   @default("pending")
-  sentAt     DateTime?
-  createdAt  DateTime @default(now())
+  id        String    @id @default(uuid())
+  companyId String?
+  userId    String?
+  channel   String // email | sms | push | webhook
+  template  String
+  status    String    @default("pending")
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+enum AccessEntityType {
+  INDIVIDUAL
+  BUSINESS
+}
+
+enum AccessApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+  REVOKED
+}
+
+/// Solicitação comercial prévia ao onboarding de empresa; documento cifrado em AES-256-GCM.
+model AccessApplication {
+  id                   String                  @id @default(uuid())
+  applicant            User                    @relation("AccessApplicationApplicant", fields: [applicantId], references: [id], onDelete: Cascade)
+  applicantId          String
+  entityType           AccessEntityType
+  status               AccessApplicationStatus @default(PENDING)
+  responsibleName      String
+  legalName            String?
+  tradeName            String?
+  taxIdCiphertext      String?
+  taxIdLast4           String?
+  segment              String
+  website              String?
+  intendedUse          String
+  requestedMethods     Json
+  contactName          String
+  contactEmail         String
+  contactPhone         String
+  city                 String?
+  state                String?
+  privacyAcceptedAt    DateTime
+  privacyNoticeVersion String                  @default("dev-0.1")
+  decisionReason       String?
+  decidedBy            User?                   @relation("AccessApplicationDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedById          String?
+  decidedAt            DateTime?
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+
+  @@index([applicantId, status])
+  @@index([status, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Ledger de partidas dobradas (fonte da verdade financeira — Fase 0 dos saques USDT)
+// O ledger acima (LedgerEntry) continua como extrato do lojista; os dois são
+// gravados na mesma transação e conciliados (cliente:* do GL = saldo do extrato).
+// Regras garantidas por gatilhos no banco (migração 20261021120000_f0_*):
+// lançamentos imutáveis, cada transação fecha em zero por moeda, saldo em cache
+// só muda por lançamento e contas sem allow_negative não ficam negativas.
+// ---------------------------------------------------------------------------
+
+enum GlCurrency {
+  BRL
+  USDT
+
+  @@map("gl_currency")
+}
+
+enum GlAccountKind {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+
+  @@map("gl_account_kind")
+}
+
+enum GlSide {
+  DEBIT
+  CREDIT
+
+  @@map("gl_side")
+}
+
+model GlAccount {
+  id            String        @id @default(uuid())
+  code          String        @unique
+  name          String
+  kind          GlAccountKind
+  normalSide    GlSide        @map("normal_side")
+  currency      GlCurrency
+  company       Company?      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  companyId     String?       @map("company_id")
+  allowNegative Boolean       @default(false) @map("allow_negative")
+  /// Unidade mínima da moeda (BRL: centavos; USDT: micro-unidades, 6 casas), no lado normal da conta.
+  balanceMinor  BigInt        @default(0) @map("balance_minor")
+  version       Int           @default(0)
+  createdAt     DateTime      @default(now()) @map("created_at")
+
+  entries GlEntry[]
+
+  @@index([companyId])
+  @@map("ledger_accounts")
+}
+
+model GlTransaction {
+  id             String   @id @default(uuid())
+  idempotencyKey String   @unique @map("idempotency_key")
+  kind           String
+  referenceType  String?  @map("reference_type")
+  referenceId    String?  @map("reference_id")
+  companyId      String?  @map("company_id")
+  description    String
+  createdBy      String   @map("created_by")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  entries GlEntry[]
+
+  @@index([referenceType, referenceId])
+  @@index([companyId, createdAt])
+  @@map("ledger_transactions")
+}
+
+model GlEntry {
+  id            String        @id @default(uuid())
+  transaction   GlTransaction @relation(fields: [transactionId], references: [id])
+  transactionId String        @map("transaction_id")
+  account       GlAccount     @relation(fields: [accountId], references: [id])
+  accountId     String        @map("account_id")
+  side          GlSide
+  amountMinor   BigInt        @map("amount_minor")
+  currency      GlCurrency
+  createdAt     DateTime      @default(now()) @map("created_at")
+
+  @@index([accountId, createdAt])
+  @@index([transactionId])
+  @@map("ledger_entries")
+}
+
+// ---------------------------------------------------------------------------
+// Papéis de plataforma (segregação de funções na operação financeira)
+// ---------------------------------------------------------------------------
+
+enum PlatformRole {
+  RISK_ANALYST
+  WITHDRAWAL_APPROVER
+  TREASURY_OPERATOR
+  RECONCILIATION_ANALYST
+  AUDITOR
+}
+
+model PlatformRoleAssignment {
+  id           String       @id @default(uuid())
+  user         User         @relation("PlatformRoleHolder", fields: [userId], references: [id])
+  userId       String
+  role         PlatformRole
+  grantedBy    User         @relation("PlatformRoleGrantor", fields: [grantedById], references: [id])
+  grantedById  String
+  grantedAt    DateTime     @default(now())
+  grantReason  String
+  revokedAt    DateTime?
+  revokedById  String?
+  revokeReason String?
+
+  @@index([userId, role])
+}
+
+// ---------------------------------------------------------------------------
+// Auditoria encadeada: cada evento guarda o hash do anterior; alterar ou apagar
+// um evento é bloqueado no banco e quebra a cadeia na verificação.
+// ---------------------------------------------------------------------------
+
+model AuditEvent {
+  id          String   @id @default(uuid())
+  sequence    BigInt   @unique @default(autoincrement())
+  action      String
+  actorType   String   @map("actor_type")
+  actorUserId String?  @map("actor_user_id")
+  companyId   String?  @map("company_id")
+  entityType  String   @map("entity_type")
+  entityId    String?  @map("entity_id")
+  payload     Json
+  prevHash    String   @map("prev_hash")
+  hash        String   @unique
+  createdAt   DateTime @map("created_at")
+
+  @@index([entityType, entityId])
+  @@index([companyId, createdAt])
+  @@map("audit_events")
+}
+
+// ---------------------------------------------------------------------------
+// Rastreamento: pixels e UTMs de cada empresa (Utmify, Meta, Google, TikTok).
+// Nesta fase só guarda a configuração; o envio de eventos de venda vem depois.
+// O token do cliente fica cifrado (SecretBox) e nunca volta para o navegador.
+// ---------------------------------------------------------------------------
+
+enum TrackingProvider {
+  UTMIFY
+  META
+  GOOGLE
+  TIKTOK
+}
+
+model TrackingIntegration {
+  id           String           @id @default(uuid())
+  company      Company          @relation(fields: [companyId], references: [id])
+  companyId    String
+  provider     TrackingProvider
+  /// Identificadores públicos: id do pixel, measurement id, rótulo de conversão.
+  settings     Json             @default("{}")
+  secretSealed String?
+  /// Últimos 4 caracteres do token, para o cliente reconhecer qual salvou.
+  secretHint   String?
+  enabled      Boolean          @default(true)
+  updatedById  String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@unique([companyId, provider])
+}
+
+// ---------------------------------------------------------------------------
+// Marketplace de infoprodutos com afiliados. O produtor publica o produto com a
+// comissão oferecida; outras empresas pedem afiliação e recebem um código de
+// divulgação. Venda pelo link e repasse da comissão dependem do checkout
+// público e de decisões financeiras ainda abertas: nada aqui movimenta saldo.
+// ---------------------------------------------------------------------------
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AffiliationMode {
+  AUTO
+  APPROVAL
+}
+
+enum AffiliationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REVOKED
+}
+
+model Product {
+  id              String          @id @default(uuid())
+  company         Company         @relation(fields: [companyId], references: [id])
+  companyId       String
+  name            String
+  description     String
+  category        String
+  priceCents      Int
+  coverUrl        String?
+  salesPageUrl    String?
+  /// Comissão oferecida ao afiliado, em pontos-base (1000 = 10%).
+  commissionBps   Int
+  affiliationMode AffiliationMode @default(APPROVAL)
+  status          ProductStatus   @default(DRAFT)
+  publishedAt     DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  affiliations    Affiliation[]
+  checkoutLinks   CheckoutLink[]
+
+  @@index([status, category])
+  @@index([companyId])
+}
+
+model Affiliation {
+  id                 String            @id @default(uuid())
+  product            Product           @relation(fields: [productId], references: [id])
+  productId          String
+  affiliateCompany   Company           @relation(fields: [affiliateCompanyId], references: [id])
+  affiliateCompanyId String
+  status             AffiliationStatus @default(PENDING)
+  /// Código do link de divulgação do afiliado.
+  code               String            @unique
+  /// Comissão acordada no pedido; mudar a do produto depois não altera esta.
+  commissionBps      Int
+  requestedById      String?
+  decidedById        String?
+  decidedAt          DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  checkoutOrders     CheckoutOrder[]
+
+  @@unique([productId, affiliateCompanyId])
+  @@index([affiliateCompanyId])
+}
+
+// ---------------------------------------------------------------------------
+// Checkout transparente: links públicos de pagamento de um produto, com a
+// personalização da empresa. O comprador paga na própria página (Pix, boleto
+// ou cartão). Dados de cartão nunca são gravados: seguem direto ao processador.
+// ---------------------------------------------------------------------------
+
+model CheckoutLink {
+  id              String          @id @default(uuid())
+  company         Company         @relation(fields: [companyId], references: [id])
+  companyId       String
+  product         Product         @relation(fields: [productId], references: [id])
+  productId       String
+  /// Identificador público do link (/pay/<slug>), aleatório.
+  slug            String          @unique
+  name            String
+  active          Boolean         @default(true)
+  methods         ChargeMethod[]
+  maxInstallments Int             @default(1)
+  headline        String?
+  subheadline     String?
+  accentColor     String          @default("#d8ef86")
+  logoUrl         String?
+  bannerUrl       String?
+  guaranteeText   String?
+  successUrl      String?
+  collectPhone    Boolean         @default(true)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  orders          CheckoutOrder[]
+
+  @@index([companyId])
+}
+
+model CheckoutOrder {
+  id             String       @id @default(uuid())
+  checkoutLink   CheckoutLink @relation(fields: [checkoutLinkId], references: [id])
+  checkoutLinkId String
+  charge         Charge       @relation(fields: [chargeId], references: [id])
+  chargeId       String       @unique
+  /// SHA-256 do token que o navegador do comprador usa para acompanhar o pedido.
+  tokenHash      String       @unique
+  affiliation    Affiliation? @relation(fields: [affiliationId], references: [id])
+  affiliationId  String?
+  buyerIp        String?
+  createdAt      DateTime     @default(now())
+
+  @@index([checkoutLinkId, createdAt])
 }

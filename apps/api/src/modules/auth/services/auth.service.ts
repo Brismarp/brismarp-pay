@@ -12,6 +12,8 @@ import * as crypto from 'crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { RegisterDto, LoginDto } from '../dtos/auth.dto';
 import { MailService } from './mail.service';
+import { MfaService } from './mfa.service';
+import { escapeHtml } from '../../../shared/escape-html';
 
 const ACCESS_TOKEN_TTL = '15m';
 const REFRESH_TOKEN_TTL_DAYS = 30;
@@ -27,6 +29,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly mail: MailService,
+    private readonly mfa: MfaService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -59,6 +62,7 @@ export class AuthService {
       email: user.email,
       isPlatformAdmin: user.isPlatformAdmin,
       emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null,
+      twoFactorEnabled: user.twoFactorEnabled,
     };
   }
 
@@ -143,11 +147,14 @@ export class AuthService {
     }
 
     if (user.twoFactorEnabled) {
-      if (!dto.twoFactorCode) {
+      if (!dto.twoFactorCode?.trim()) {
         throw new UnauthorizedException('Código de verificação em duas etapas obrigatório.');
       }
-      // Validação real de TOTP é implementada no módulo de segurança (fase futura).
-      // Aqui apenas garantimos que a autenticação não prossegue sem o código.
+      // Código errado conta como tentativa falha: o bloqueio por excesso vale para o segundo fator também.
+      if (!(await this.mfa.verifyLogin(user.id, dto.twoFactorCode))) {
+        await this.registerFailedAttempt(user.id);
+        throw new UnauthorizedException('Código de verificação inválido.');
+      }
     }
 
     await this.prisma.user.update({
@@ -234,7 +241,7 @@ export class AuthService {
       email,
       'Sua conta Brismar Pay foi criada',
       `Olá, ${name}. Sua conta foi criada. Confirme o e-mail para sabermos que este endereço é seu. O link vale 24 horas.\n\n${url}`,
-      `<p>Olá, ${name}. Sua conta foi criada. Confirme o e-mail para sabermos que este endereço é seu. O link vale 24 horas.</p><p><a href="${url}">Confirmar e-mail</a></p>`,
+      `<p>Olá, ${escapeHtml(name)}. Sua conta foi criada. Confirme o e-mail para sabermos que este endereço é seu. O link vale 24 horas.</p><p><a href="${url}">Confirmar e-mail</a></p>`,
     );
   }
 

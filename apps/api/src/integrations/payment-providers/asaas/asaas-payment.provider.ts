@@ -1,4 +1,6 @@
 import { Injectable, BadRequestException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import * as crypto from 'crypto';
+import { sandboxWebhooksAllowed } from '../../../shared/runtime-mode';
 import {
   PaymentProvider,
   CreatePaymentInput,
@@ -11,6 +13,7 @@ import {
   extractAsaasCheckout,
   extractAsaasEventType,
   extractAsaasPaymentId,
+  extractAsaasSettlement,
   mapAsaasEventType,
   mapAsaasPaymentStatus,
   toProviderStatus,
@@ -38,6 +41,28 @@ export class AsaasPaymentProvider implements PaymentProvider {
       payload.installmentCount = installments;
       payload.totalValue = this.toReais(input.amountCents);
       payload.value = this.toReais(Math.round(input.amountCents / installments));
+    }
+
+    if (input.card && input.method === 'CREDIT_CARD') {
+      // Checkout transparente: o cartão segue só neste corpo, direto para a Asaas.
+      payload.creditCard = {
+        holderName: input.card.holderName,
+        number: input.card.number,
+        expiryMonth: input.card.expiryMonth,
+        expiryYear: input.card.expiryYear,
+        ccv: input.card.cvv,
+      };
+      payload.creditCardHolderInfo = {
+        name: input.card.holder.name,
+        email: input.card.holder.email,
+        cpfCnpj: input.card.holder.document,
+        postalCode: input.card.holder.postalCode,
+        addressNumber: input.card.holder.addressNumber,
+        phone: input.card.holder.phone,
+      };
+      payload.remoteIp = input.card.remoteIp;
+      // Sem nova tentativa: repetir um POST de cartão depois de um tempo esgotado pode cobrar duas vezes.
+      return this.normalizePayment(await this.requestJson('/payments', 'POST', payload, { retry: false }));
     }
 
     const payment = await this.requestJson('/payments', 'POST', payload);
@@ -74,6 +99,8 @@ export class AsaasPaymentProvider implements PaymentProvider {
     if (!signatureValid) throw new UnauthorizedException('Webhook Asaas rejeitado por falha de autenticidade.');
 
     const payment = this.nestedPayment(payload);
+    this.dropCardToken(payload);
+    this.dropCardToken(payment);
     const eventType = extractAsaasEventType(payload);
     const providerPaymentId = extractAsaasPaymentId(payload);
     const preferEvent = [
@@ -94,6 +121,7 @@ export class AsaasPaymentProvider implements PaymentProvider {
       newStatus: mapped,
       raw: payload,
       signatureValid,
+      settlement: extractAsaasSettlement(payment),
     };
   }
 
@@ -136,13 +164,14 @@ export class AsaasPaymentProvider implements PaymentProvider {
     }
   }
 
-  private async requestJson(path: string, method: string, body?: unknown): Promise<AsaasObject> {
+  private async requestJson(path: string, method: string, body?: unknown, options: { retry?: boolean } = {}): Promise<AsaasObject> {
     const apiKey = this.requiredEnv('ASAAS_API_KEY');
     const baseUrl = this.baseUrl();
     const timeoutMs = this.getTimeoutMs();
     let lastError: unknown;
+    const attempts = options.retry === false ? 1 : 2;
 
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), timeoutMs);
       try {
@@ -184,6 +213,7 @@ export class AsaasPaymentProvider implements PaymentProvider {
   private normalizePayment(payload: AsaasObject, pixQrCode?: AsaasObject): ProviderPaymentResult {
     const domainStatus = mapAsaasPaymentStatus(payload.status);
     const withPix = pixQrCode ? { ...payload, pixQrCode } : payload;
+    this.dropCardToken(withPix);
     return {
       providerPaymentId: extractAsaasPaymentId(payload),
       status: toProviderStatus(domainStatus),
@@ -191,7 +221,20 @@ export class AsaasPaymentProvider implements PaymentProvider {
         ...withPix,
         checkout: extractAsaasCheckout(withPix),
       },
+      settlement: extractAsaasSettlement(payload),
     };
+  }
+
+  /**
+   * O token do cartão permite cobrar o mesmo cartão de novo: não segue para o histórico
+   * da cobrança nem para o registro de webhooks. Ficam bandeira e últimos dígitos.
+   */
+  private dropCardToken(payload: AsaasObject) {
+    const card = payload.creditCard;
+    if (card && typeof card === 'object' && !Array.isArray(card)) {
+      const { creditCardToken: _token, ...visible } = card as AsaasObject;
+      payload.creditCard = visible;
+    }
   }
 
   private billingType(method: PaymentMethodType): string {
@@ -213,11 +256,12 @@ export class AsaasPaymentProvider implements PaymentProvider {
     const received = this.header(headers, 'asaas-access-token') || this.header(headers, 'access_token');
     const expected = process.env.ASAAS_WEBHOOK_TOKEN;
     if (expected) {
-      if (!received || received.length !== expected.length) return false;
-      return Buffer.from(received).equals(Buffer.from(expected));
+      if (!received) return false;
+      // Compara digests de tamanho fixo: tempo constante e sem vazar o tamanho do token.
+      const digest = (value: string) => crypto.createHash('sha256').update(value).digest();
+      return crypto.timingSafeEqual(digest(received), digest(expected));
     }
-    if (process.env.ALLOW_SANDBOX_WEBHOOK === 'true') return true;
-    return false;
+    return sandboxWebhooksAllowed();
   }
 
   private nestedPayment(payload: AsaasObject): AsaasObject {

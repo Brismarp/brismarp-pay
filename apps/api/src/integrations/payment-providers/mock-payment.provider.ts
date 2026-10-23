@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import * as crypto from 'crypto';
+import { sandboxWebhooksAllowed } from '../../shared/runtime-mode';
 import {
   PaymentProvider,
   CreatePaymentInput,
@@ -34,11 +35,17 @@ export class MockPaymentProvider implements PaymentProvider {
       };
     }
 
-    const simulateDecline = input.amountCents > 1_000_000; // > R$10.000,00
+    // Cartão de teste terminado em 0002 é recusado, como nos cartões de teste dos processadores.
+    const simulateDecline = input.amountCents > 1_000_000 || Boolean(input.card?.number.endsWith('0002')); // > R$10.000,00
     return {
       providerPaymentId,
       status: simulateDecline ? 'DECLINED' : 'APPROVED',
-      raw: { simulated: true, method: input.method, installments: input.installments ?? 1 },
+      raw: {
+        simulated: true,
+        method: input.method,
+        installments: input.installments ?? 1,
+        ...(input.card ? { creditCard: { creditCardNumber: input.card.number.slice(-4) } } : {}),
+      },
     };
   }
 
@@ -66,6 +73,8 @@ export class MockPaymentProvider implements PaymentProvider {
     rawPayload: unknown,
     _headers: Record<string, string>,
   ): Promise<WebhookProcessingResult> {
+    // O simulador aprova qualquer payload: nunca pode ficar exposto sem opt-in explícito fora de produção.
+    if (!sandboxWebhooksAllowed()) throw new UnauthorizedException('Webhook do simulador desativado.');
     const payload = rawPayload as { providerPaymentId: string; event: string };
     return {
       eventType: payload.event,

@@ -7,6 +7,11 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
+  // Atrás de proxy (Railway), o IP do cliente vem em X-Forwarded-For. TRUST_PROXY_HOPS diz quantos
+  // saltos confiar; sem a variável, o IP é o da conexão. O limite por IP e o antifraude do cartão dependem disso.
+  const proxyHops = Number(process.env.TRUST_PROXY_HOPS ?? 0);
+  if (proxyHops > 0) app.getHttpAdapter().getInstance().set('trust proxy', proxyHops);
+
   app.use(helmet());
   app.use(cookieParser());
 

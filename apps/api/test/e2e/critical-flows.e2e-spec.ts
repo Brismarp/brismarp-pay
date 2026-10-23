@@ -238,6 +238,7 @@ describeIfInfra('Fluxos críticos (E2E com PostgreSQL + Redis)', () => {
     const res = await request(app.getHttpServer())
       .patch(`/v1/companies/${companyId}/charges/${chargeId}/refund`)
       .set('Authorization', `Bearer ${accessToken}`)
+      .set('Idempotency-Key', `refund-e2e-${uniqueSuffix}`)
       .send({ reason: 'e2e' })
       .expect(200);
 
@@ -248,6 +249,7 @@ describeIfInfra('Fluxos críticos (E2E com PostgreSQL + Redis)', () => {
     await request(app.getHttpServer())
       .patch(`/v1/companies/${companyId}/charges/${chargeId}/refund`)
       .set('Authorization', `Bearer ${accessToken}`)
+      .set('Idempotency-Key', `refund-e2e-second-${uniqueSuffix}`)
       .send({})
       .expect(409);
   });

@@ -1,5 +1,6 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ApiKeysService } from '../services/api-keys.service';
+import { paymentsMode } from '../../../shared/runtime-mode';
 
 @Injectable()
 export class ApiKeyAuthGuard implements CanActivate {
@@ -12,6 +13,10 @@ export class ApiKeyAuthGuard implements CanActivate {
     if (!rawKey) throw new UnauthorizedException('API Key ausente.');
     const key = await this.apiKeys.authenticate(rawKey);
     if (!key) throw new UnauthorizedException('API Key inválida ou revogada.');
+    // O provider é global: com pagamentos reais ligados, uma chave "sandbox" criaria cobranças reais.
+    if (key.environment === 'SANDBOX' && paymentsMode() === 'production') {
+      throw new UnauthorizedException('Chave de sandbox não opera com pagamentos reais. Use uma chave de produção.');
+    }
     request.apiKey = {
       id: key.id,
       companyId: key.companyId,

@@ -53,6 +53,26 @@ describe('AsaasPaymentProvider', () => {
     expect(createInit.headers.access_token).toBe('$aact_hmlg_test');
   });
 
+  it('rejects a webhook token with the wrong value (same length)', async () => {
+    await expect(
+      provider.processWebhook({ event: 'PAYMENT_RECEIVED', payment: { id: 'pay_1' } }, { 'asaas-access-token': 'webhook-secreX' }),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('never accepts unsigned webhooks in production, even with ALLOW_SANDBOX_WEBHOOK', async () => {
+    const env = { ...process.env };
+    delete process.env.ASAAS_WEBHOOK_TOKEN;
+    process.env.ALLOW_SANDBOX_WEBHOOK = 'true';
+    process.env.NODE_ENV = 'production';
+    try {
+      await expect(provider.processWebhook({ event: 'PAYMENT_RECEIVED', payment: { id: 'pay_1' } }, {})).rejects.toThrow(
+        UnauthorizedException,
+      );
+    } finally {
+      process.env = env;
+    }
+  });
+
   it('rejects webhooks without the configured access token', async () => {
     await expect(provider.processWebhook({ event: 'PAYMENT_RECEIVED', payment: { id: 'pay_1' } }, {})).rejects.toThrow(
       UnauthorizedException,

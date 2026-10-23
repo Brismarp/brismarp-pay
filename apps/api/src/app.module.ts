@@ -16,6 +16,13 @@ import { RedisModule } from './infrastructure/redis/redis.module';
 import { QueuesModule } from './infrastructure/queues/queues.module';
 import { ProviderWebhooksModule } from './modules/provider-webhooks/provider-webhooks.module';
 import { ApiKeysModule } from './modules/api-keys/api-keys.module';
+import { AuditChainModule } from './modules/audit-chain/audit-chain.module';
+import { PlatformRolesModule } from './modules/platform-roles/platform-roles.module';
+import { GlModule } from './modules/gl/gl.module';
+import { AccessApplicationsModule } from './modules/access-applications/access-applications.module';
+import { TrackingModule } from './modules/tracking/tracking.module';
+import { MarketplaceModule } from './modules/marketplace/marketplace.module';
+import { CheckoutModule } from './modules/checkout/checkout.module';
 
 @Module({
   imports: [
@@ -23,7 +30,8 @@ import { ApiKeysModule } from './modules/api-keys/api-keys.module';
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
     PrismaModule, RedisModule, QueuesModule, AuthModule, PaymentProvidersModule,
     HealthModule, CompaniesModule, CustomersModule, ChargesModule, LedgerModule,
-    DashboardModule, AdminModule, ProviderWebhooksModule, ApiKeysModule,
+    DashboardModule, AdminModule, ProviderWebhooksModule, ApiKeysModule, AuditChainModule, PlatformRolesModule, GlModule,
+    AccessApplicationsModule, TrackingModule, MarketplaceModule, CheckoutModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

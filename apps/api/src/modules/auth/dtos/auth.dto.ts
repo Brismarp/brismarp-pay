@@ -25,10 +25,10 @@ export class LoginDto {
   @IsString()
   password: string;
 
+  /** Código TOTP de 6 dígitos ou código de recuperação (XXXXX-XXXXX). */
   @IsOptional()
   @IsString()
-  @MinLength(0)
-  @MaxLength(10)
+  @MaxLength(11)
   twoFactorCode?: string;
 }
 
@@ -73,4 +73,12 @@ export class ChangePasswordDto {
   @MinLength(10)
   @Matches(/(?=.*[A-Za-z])(?=.*\d)/, PASSWORD_RULES)
   newPassword: string;
+}
+
+export class MfaCodeDto {
+  /** Código TOTP de 6 dígitos ou código de recuperação (XXXXX-XXXXX). */
+  @IsString()
+  @MinLength(6)
+  @MaxLength(11)
+  code: string;
 }
