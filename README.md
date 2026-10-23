@@ -13,7 +13,7 @@ Consulte `docs/ARCHITECTURE.md` para as decisões de arquitetura.
 ## O que está implementado nesta entrega
 
 - Monorepo estruturado (`apps/web`, `apps/api`, `packages/database`)
-- Schema de banco completo (todas as entidades do escopo: empresas, usuários, RBAC, clientes, cobranças, ledger, API keys, webhooks, auditoria)
+- Schema de banco para empresas, usuários, RBAC, clientes, cobranças, ledger, API keys, webhooks, auditoria e solicitações de acesso
 - Autenticação real: registro, login, JWT (access + refresh rotativo), logout, proteção contra brute-force (lockout de conta + rate limiting), hash de senha com bcrypt
 - Guards de autorização: `JwtAuthGuard`, `CompanyRolesGuard` (isolamento de tenant), `PlatformAdminGuard`
 - **Onboarding de empresa completo**: cadastro com validação real de CNPJ (algoritmo de dígito verificador), endereço, dados bancários opcionais, aceite obrigatório de termos/privacidade, criação de registro de KYB com status `NOT_STARTED` (nenhuma aprovação automática), vínculo do usuário como `OWNER` — tudo em transação atômica
@@ -31,11 +31,13 @@ Consulte `docs/ARCHITECTURE.md` para as decisões de arquitetura.
 - **API Keys no painel e nas rotas de negócio**: criar/revogar/rotacionar chaves (JWT). Clientes e cobranças também aceitam `X-Api-Key` com escopos; ver `docs/FASE_7_API_TODO.md`
 - Navegação compartilhada (`components/Nav.tsx`) e hook de sessão/empresa compartilhado (`lib/use-company-session.ts`) — evita duplicar a lógica de "usuário logado + empresa carregada" em cada página
 - **Painel administrativo** (`/admin/*`, backend em `modules/admin/`): dashboard consolidado cross-tenant (volume, taxas, clientes, empresas por status, KYB pendente), listagem/detalhe de empresas com busca e filtro, **ações administrativas reais** (ativar/suspender/bloquear empresa, aprovar/rejeitar KYB — aprovação ativa a empresa automaticamente, rejeição não altera nada sozinha), e consulta de auditoria com filtro por ação. Protegido por `PlatformAdminGuard`, completamente separado das rotas de empresa — usuário comum (mesmo `OWNER`) é redirecionado para fora se tentar acessar
-- **Testes automatizados**: 53 testes unitários (8 suítes, incluindo Redis, OAuth Getnet, idempotência, webhook, recuperação, ledger, auth, isolamento de tenant e ações administrativas). Suíte E2E com os fluxos críticos contra PostgreSQL + Redis reais, executada quando `TEST_DATABASE_URL` e `TEST_REDIS_URL` estão definidas. Ver `## Como executar os testes` abaixo
+- **Solicitações de acesso** integradas da outra versão em `/access-request` e `/admin/access-applications`: envio/acompanhamento pelo titular, CPF/CNPJ cifrado (AES-256-GCM), revisão com transições controladas, justificativa e auditoria. Rotas admin continuam exclusivas de `PlatformAdminGuard`; a aprovação cadastral não ativa pagamentos.
+- **Documentação e dados legados**: especificação REST inicial em `docs/openapi.yaml`; matriz comparativa em `docs/COMPARACAO_FUNCIONALIDADES.md`; arquivo SQL MySQL preservado em `database/legacy/` com orientações em `docs/MIGRACAO_E_UNIFICACAO.md`.
+- **Testes automatizados**: testes unitários para Redis, OAuth Getnet, idempotência, webhook, recuperação, ledger, autenticação, isolamento multi-tenant, administração e o fluxo de solicitações. Suíte E2E com PostgreSQL + Redis reais, executada quando `TEST_DATABASE_URL` e `TEST_REDIS_URL` estão definidas. Ver `## Como executar os testes` abaixo.
 
 ## O que NÃO está implementado (próximas fases)
 
-Aprovação real de KYB por provedor externo, remoção de clientes, estornos parciais, sistema de webhooks de saída, gestão avançada de incidentes/APM, notificações, promoção de usuários a admin pela própria interface e captura de cartão no checkout próprio. Getnet continua só estrutural. Asaas já está ligado em homologação via `PAYMENT_PROVIDER=asaas`.
+Aprovação real de KYB por provedor externo, remoção de clientes, sistema de webhooks de saída, gestão avançada de incidentes/APM, notificações, promoção de usuários a admin pela própria interface e captura de cartão no checkout próprio. Captura manual permanece pendente. Estornos parciais agora são suportados por valor e chave de idempotência; operações pendentes/ambíguas exigem reconciliação para evitar duplicação no PSP. Getnet continua só estrutural. Asaas já está ligado em homologação via `PAYMENT_PROVIDER=asaas`.
 
 **API Keys:** geração, listagem, revogação e rotação no painel (JWT). As rotas de clientes, cobranças e extrato aceitam `X-Api-Key` (ou Bearer `bpay_*`) com conferência de empresa e de escopo. Saldo e extrato exigem `ledger:read`. Dashboard, admin e CRUD de chaves continuam só JWT. Ver `docs/FASE_7_API_TODO.md`.
 
@@ -147,6 +149,7 @@ que o skip funciona sem Postgres/Redis, e o build de produção (`nest build`) s
 - Validação de entrada estrita (`whitelist` + `forbidNonWhitelisted` em todos os DTOs)
 - Headers de segurança via Helmet
 - Isolamento de tenant reforçado no `CompanyRolesGuard` (nunca confia em `companyId` vindo do corpo da requisição sem cruzar com o vínculo real no banco)
+- Integridade financeira (Etapa 0): máquina de estados de cobrança, liquidação idempotente, estorno/chargeback do provider refletidos no ledger, webhooks sem perda de evento, empresas `SUSPENDED`/`BLOCKED` sem escrita financeira e chaves de produção restritas a OWNER/ADMIN. Detalhes e diagnóstico pré-deploy em `docs/ETAPA_0_INTEGRIDADE.md`
 
 ## Processador Asaas (homologação)
 

@@ -1,0 +1,13 @@
+# Blocos para o Caddy que já roda no VPS. Acrescente ao Caddyfile do servidor
+# (sem apagar os blocos que já existem) e recarregue: systemctl reload caddy
+# O Caddy emite o certificado HTTPS sozinho quando o DNS já aponta para o VPS.
+
+app.brismarp.com.br {
+	encode gzip
+	reverse_proxy 127.0.0.1:3000
+}
+
+api.brismarp.com.br {
+	encode gzip
+	reverse_proxy 127.0.0.1:3001
+}

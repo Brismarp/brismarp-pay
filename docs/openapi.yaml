@@ -1,0 +1,167 @@
+openapi: 3.1.0
+info:
+  title: BrismarPay API
+  version: 1.0.0
+  description: API REST versionada do gateway e do fluxo de solicitação de acesso.
+servers:
+  - url: http://localhost:3001/v1
+    description: Desenvolvimento/sandbox local
+security:
+  - bearerAuth: []
+paths:
+  /access-applications:
+    post:
+      summary: Envia uma solicitação de acesso
+      tags: [Solicitações]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccessApplicationInput' }
+      responses:
+        '201': { description: Solicitação registrada e documento cifrado }
+        '400': { description: Dados inválidos ou chave documental ausente }
+        '401': { description: Sessão inválida }
+  /access-applications/me:
+    get:
+      summary: Lista as solicitações do usuário autenticado
+      tags: [Solicitações]
+      responses:
+        '200': { description: Solicitações com documento mascarado }
+        '401': { description: Sessão inválida }
+  /access-applications/{id}:
+    patch:
+      summary: Atualiza a própria solicitação enquanto está pendente
+      tags: [Solicitações]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccessApplicationInput' }
+      responses:
+        '200': { description: Solicitação atualizada e auditada }
+        '403': { description: Não é titular ou a solicitação não está pendente }
+        '404': { description: Solicitação inexistente }
+  /companies/{companyId}/charges:
+    post:
+      summary: Cria cobrança idempotente para empresa
+      tags: [Pagamentos]
+      parameters:
+        - { name: companyId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, maxLength: 200 } }
+      responses:
+        '201': { description: Cobrança registrada }
+        '409': { description: Chave de idempotência já usada por outra empresa ou requisição em curso }
+  /companies/{companyId}/charges/{chargeId}:
+    get:
+      summary: Consulta cobrança e timeline
+      tags: [Pagamentos]
+      parameters:
+        - { name: companyId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: chargeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Cobrança da empresa autenticada }
+        '404': { description: Cobrança não encontrada }
+  /companies/{companyId}/charges/{chargeId}/cancel:
+    patch:
+      summary: Cancela cobrança pendente
+      tags: [Pagamentos]
+      responses:
+        '200': { description: Cobrança cancelada }
+        '400': { description: Estado não cancelável }
+  /companies/{companyId}/charges/{chargeId}/refund:
+    patch:
+      summary: Estorna parte ou todo o saldo restante da cobrança
+      tags: [Pagamentos]
+      parameters:
+        - { name: companyId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: chargeId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, minLength: 8, maxLength: 200 } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                amountCents: { type: integer, minimum: 1, description: Omitir para estornar o saldo bruto restante. }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200': { description: Estorno parcial ou total registrado no ledger }
+        '400': { description: Valor inválido ou cobrança não pode ser estornada }
+        '409': { description: Estorno já processado, em andamento ou sem saldo restante }
+  /admin/access-applications:
+    get:
+      summary: Lista e filtra solicitações para análise
+      tags: [Administração]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [PENDING, APPROVED, REJECTED, SUSPENDED, REVOKED] } }
+        - { name: entityType, in: query, schema: { type: string, enum: [INDIVIDUAL, BUSINESS] } }
+        - { name: search, in: query, schema: { type: string, maxLength: 120 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+      responses:
+        '200': { description: Página de solicitações; CPF/CNPJ não é incluído em claro }
+        '403': { description: Administrador da plataforma obrigatório }
+  /admin/access-applications/{id}:
+    get:
+      summary: Obtém detalhe protegido; cada visualização é auditada
+      tags: [Administração]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Detalhe da solicitação para revisão administrativa }
+        '403': { description: Administrador da plataforma obrigatório }
+  /admin/access-applications/{id}/decision:
+    patch:
+      summary: Registra decisão administrativa com justificativa
+      tags: [Administração]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason]
+              properties:
+                status: { type: string, enum: [APPROVED, REJECTED, SUSPENDED, REVOKED] }
+                reason: { type: string, minLength: 8, maxLength: 1200 }
+      responses:
+        '200': { description: Decisão persistida e auditada }
+        '409': { description: Transição de estado não permitida }
+        '403': { description: Administrador da plataforma obrigatório }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    AccessApplicationInput:
+      type: object
+      required: [entityType, responsibleName, segment, intendedUse, requestedMethods, contactName, contactEmail, contactPhone, privacyAccepted]
+      properties:
+        entityType: { type: string, enum: [individual, business] }
+        responsibleName: { type: string, minLength: 2, maxLength: 180 }
+        legalName: { type: string, maxLength: 220 }
+        tradeName: { type: string, maxLength: 220 }
+        taxId: { type: string, maxLength: 32, description: CPF/CNPJ é cifrado; não enviar CVV ou dados de cartão. }
+        taxIdMode: { type: string, enum: [replace, keep, clear] }
+        segment: { type: string, minLength: 2, maxLength: 140 }
+        website: { type: string, maxLength: 320 }
+        intendedUse: { type: string, minLength: 15, maxLength: 1500 }
+        requestedMethods:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items: { type: string, enum: [cards, pix, wallets, boleto] }
+        contactName: { type: string, minLength: 2, maxLength: 180 }
+        contactEmail: { type: string, format: email, maxLength: 320 }
+        contactPhone: { type: string, minLength: 8, maxLength: 40 }
+        city: { type: string, maxLength: 120 }
+        state: { type: string, minLength: 2, maxLength: 2 }
+        privacyAccepted: { type: boolean, const: true }
