@@ -7,7 +7,7 @@ export default defineRailway(() => {
   const shared = {
     NODE_ENV: "production",
     PAYMENT_PROVIDER: "asaas",
-    ASAAS_BASE_URL: "https://api-sandbox.asaas.com",
+    ASAAS_BASE_URL: "https://api.asaas.com",
     ASAAS_API_KEY: preserve(),
     ASAAS_WEBHOOK_TOKEN: preserve(),
     DATABASE_URL: db.env.DATABASE_URL,

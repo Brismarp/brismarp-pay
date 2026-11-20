@@ -298,7 +298,7 @@ export const apiClient = {
   updateCustomer: (
     companyId: string,
     customerId: string,
-    data: { name?: string; email?: string; phone?: string },
+    data: { name?: string; document?: string; email?: string; phone?: string },
     accessToken: string,
   ) =>
     request<Customer>(

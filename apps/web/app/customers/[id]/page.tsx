@@ -18,6 +18,7 @@ export default function CustomerDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
+  const [document, setDocument] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -30,6 +31,7 @@ export default function CustomerDetailPage() {
       .then((loaded) => {
         setCustomer(loaded);
         setName(loaded.name);
+        setDocument(loaded.document);
         setEmail(loaded.email ?? '');
         setPhone(loaded.phone ?? '');
       })
@@ -45,7 +47,7 @@ export default function CustomerDetailPage() {
       const updated = await apiClient.updateCustomer(
         company.id,
         customer.id,
-        { name, email: email || undefined, phone: phone || undefined },
+        { name, document, email: email || undefined, phone: phone || undefined },
         accessToken,
       );
       setCustomer({ ...customer, ...updated });
@@ -89,6 +91,7 @@ export default function CustomerDetailPage() {
               type="button"
               onClick={() => {
                 setName(customer.name);
+                setDocument(customer.document);
                 setEmail(customer.email ?? '');
                 setPhone(customer.phone ?? '');
                 setSaveError(null);
@@ -104,25 +107,34 @@ export default function CustomerDetailPage() {
         {editing && (
           <form onSubmit={handleSave} className="rounded-lg border border-brand-200 bg-white p-4 space-y-4 mb-8">
             <div>
-              <label className="block text-sm font-medium text-brand-800 mb-1">Nome *</label>
+              <label htmlFor="customer-name" className="block text-sm font-medium text-brand-800 mb-1">Nome *</label>
               <input
+                id="customer-name"
                 required
+                maxLength={200}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="w-full rounded-lg border border-brand-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-800"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-brand-800 mb-1">CPF/CNPJ</label>
+              <label htmlFor="customer-document" className="block text-sm font-medium text-brand-800 mb-1">CPF/CNPJ *</label>
               <input
-                value={customer.document}
-                disabled
-                className="w-full rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-600"
+                id="customer-document"
+                required
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={18}
+                value={document}
+                onChange={(event) => setDocument(event.target.value)}
+                className="w-full rounded-lg border border-brand-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-800"
               />
+              <p className="mt-1 text-xs text-brand-500">Digite apenas números ou use a pontuação do documento.</p>
             </div>
             <div>
-              <label className="block text-sm font-medium text-brand-800 mb-1">E-mail</label>
+              <label htmlFor="customer-email" className="block text-sm font-medium text-brand-800 mb-1">E-mail</label>
               <input
+                id="customer-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -130,8 +142,9 @@ export default function CustomerDetailPage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-brand-800 mb-1">Telefone</label>
+              <label htmlFor="customer-phone" className="block text-sm font-medium text-brand-800 mb-1">Telefone</label>
               <input
+                id="customer-phone"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 className="w-full rounded-lg border border-brand-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-800"

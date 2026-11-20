@@ -26,6 +26,12 @@ export class UpdateCustomerDto {
   name?: string;
 
   @IsOptional()
+  @IsString()
+  @MinLength(11)
+  @MaxLength(18)
+  document?: string;
+
+  @IsOptional()
   @IsEmail()
   email?: string;
 
